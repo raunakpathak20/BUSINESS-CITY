@@ -80,6 +80,40 @@ function muralTexture(b, look) {
   return ctex(c);
 }
 
+// The rooftop billboard face: logo on the left, big text and a small line, in the owner's colours.
+function roofSignTexture(rs, b, accent) {
+  const W = 1024, H = 432, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const font = '"Space Grotesk", Inter, system-ui, sans-serif';
+  const draw = (im) => {
+    g.fillStyle = rs.bg || '#111111'; g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(0, 0, W, H / 2);
+    let x = 56;
+    if (rs.logo) {
+      g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect(48, 76, 280, 280, 36); g.fill();
+      if (im) g.drawImage(im, 62, 90, 252, 252);
+      else { g.fillStyle = accent; g.beginPath(); g.roundRect(62, 90, 252, 252, 28); g.fill(); g.fillStyle = '#ffffff'; g.font = `700 130px ${font}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(b.name || '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?', 188, 222); }
+      x = 372;
+    }
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = rs.fg || '#ffffff';
+    const text = rs.text || b.name || '';
+    let size = 150; g.font = `700 ${size}px ${font}`;
+    while (g.measureText(text).width > W - x - 48 && size > 40) { size -= 4; g.font = `700 ${size}px ${font}`; }
+    g.fillText(text, x, rs.sub || b.tagline ? 236 : 266);
+    const sub = rs.sub || b.tagline || '';
+    if (sub) {
+      let s2 = 54; g.font = `500 ${s2}px Inter, system-ui, sans-serif`;
+      while (g.measureText(sub).width > W - x - 48 && s2 > 26) { s2 -= 2; g.font = `500 ${s2}px Inter, system-ui, sans-serif`; }
+      g.globalAlpha = 0.88; g.fillText(sub, x, 320); g.globalAlpha = 1;
+    }
+    t.needsUpdate = true;
+  };
+  draw(null);
+  if (rs.logo && b.logo) { const im = new Image(); im.onload = () => draw(im); im.src = b.logo; }
+  return t;
+}
+
 function glowMat(map, gain = 1.4, opts = {}) {
   const m = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: nightLevel * gain, roughness: 0.5, ...opts });
   m.userData.nightGain = gain; nightMats.add(m); return m;
@@ -425,6 +459,7 @@ export function makeBuilding(sum, plot, screens) {
 
   // ---------- Roof ----------
   let extra = 0;
+  const signOn = b.roofSign && b.roofSign.on;
   if (flatRoof && !(screenMesh && screenAt == null && up < 2)) {
     const ty = top.y, tw = top.w, td = top.d, tx = top.x, tz = top.z;
     const roof = b.roof;
@@ -477,6 +512,33 @@ export function makeBuilding(sum, plot, screens) {
       kit.cyl(0.25, 0.25, 2.2, 6, '#9aa0a6', { x: tx - tw * 0.35, y: ty + 1.1, z: tz + td * 0.3 }, 'metal');
       extra = 3;
     } else extra = 10;
+  }
+
+  // ---------- Rooftop billboard (the owner's own, New York style) ----------
+  if (signOn) {
+    const rs = b.roofSign;
+    const bw = Math.max(9, Math.min(18, top.w - 1)), bh = bw * (432 / 1024);
+    const legs = b.roof === 'watertower' ? 11 : b.roof === 'antenna' || b.roof === 'spire' ? 5 : 4.2;
+    const by = top.y + legs + bh / 2, bz = top.z - top.d / 2 + 1.6;
+    const sm = glowMat(roofSignTexture(rs, b, accent), 0.9);
+    for (const s of [1, -1]) {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), sm);
+      p.position.set(top.x, by, bz + s * 0.2); p.rotation.y = s > 0 ? 0 : Math.PI; inner.add(p);
+    }
+    kit.box(bw + 0.4, bh + 0.4, 0.3, '#1b1d20', { x: top.x, y: by, z: bz }, 'metal');
+    // steel frame: legs, cross braces and a catwalk with lamps that light the face at night
+    for (const o of [-0.4, 0, 0.4]) {
+      kit.box(0.3, legs + 0.2, 0.3, '#3a3d41', { x: top.x + o * bw, y: top.y + legs / 2, z: bz - 0.6 }, 'metal');
+      kit.box(0.3, legs + 0.2, 0.3, '#3a3d41', { x: top.x + o * bw, y: top.y + legs / 2, z: bz + 0.6 }, 'metal');
+    }
+    kit.box(bw, 0.18, 0.18, '#3a3d41', { x: top.x, y: top.y + legs * 0.5, z: bz + 0.6 }, 'metal');
+    kit.box(bw + 0.8, 0.12, 1.4, '#4a4d52', { x: top.x, y: top.y + legs - 0.1, z: bz + 0.9 }, 'metal');
+    for (let k = 0; k < 4; k++) {
+      const x = top.x - bw / 2 + bw * (k + 0.5) / 4;
+      kit.box(0.08, 0.08, 1.4, '#2d3135', { x, y: top.y + legs + 0.1, z: bz + 1.2 }, 'metal');
+      kit.box(0.5, 0.18, 0.35, '#fff3d6', { x, y: top.y + legs + 0.1, z: bz + 1.9 }, 'glow');
+    }
+    extra = Math.max(extra, legs + bh);
   }
 
   // ---------- Status board, celebrations, crown, featured ----------

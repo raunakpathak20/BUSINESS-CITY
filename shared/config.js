@@ -11,7 +11,89 @@ export const CITY = {
   PLOT: 36,      // one "square space" (plot) edge
   FOOT: 28,      // building footprint on a plot
   FLOOR_H: 4.5, GROUND_H: 6,    // height of one floor
+  RING: 2,       // rings of built-up "Manhattan" blocks around the startup district (scenery, not plots)
 };
+// Half the width of the whole built city (startup district + the Manhattan ring), in metres.
+export const WORLD_HALF = (CITY.N / 2 + CITY.RING) * CITY.PITCH; // 500
+
+// Founders Park: a Central-Park-style green in the ring, north of the startup district (block indices).
+export const PARK = { i0: 1, i1: 4, j0: -2, j1: -1, name: 'Founders Park' };
+export const inPark = (i, j) => i >= PARK.i0 && i <= PARK.i1 && j >= PARK.j0 && j <= PARK.j1;
+
+// Anchor tenants: big companies with a whole block, a tower and their services inside.
+// Plots next to an anchor are worth more, because the anchor brings footfall (the "anchor store" effect
+// in shopping-centre economics). The demo uses FICTIONAL anchors on purpose: putting a real company's
+// name or logo here without a signed agreement would suggest a partnership that does not exist
+// (false endorsement / passing off). Replace these entries once a real company signs.
+export const ANCHORS = [
+  { id: 'frontier', name: 'Frontier Labs', tagline: 'Frontier AI models and the platform to build on them', block: [1, 1], style: 'stack', height: 196,
+    primary: '#e7e2d8', accent: '#111111', glow: '#ffffff', district: 'A',
+    services: [
+      { name: 'Frontier Models API', desc: 'Text, vision and voice models with one API key. Pay per token.', floor: 2 },
+      { name: 'Frontier Assistant', desc: 'An assistant for research, writing and code, on web and mobile.', floor: 2 },
+      { name: 'Startup Program', desc: 'API credits, office hours and early model access for seed-stage teams.', floor: 3 },
+      { name: 'Research', desc: 'Papers, model cards and safety evaluations, published in the open.', floor: 3 },
+    ] },
+  { id: 'nimbus', name: 'Nimbus', tagline: 'Search, cloud and maps used by a billion people', block: [4, 1], style: 'crown', height: 236,
+    primary: '#9fb7cc', accent: '#2f6bff', glow: '#bfe0ff', district: 'S',
+    services: [
+      { name: 'Nimbus Search', desc: 'Web search, news and shopping results in 40 languages.', floor: 2 },
+      { name: 'Nimbus Cloud', desc: 'Compute, storage, databases and AI infrastructure in 30 regions.', floor: 2 },
+      { name: 'Nimbus Maps', desc: 'Maps, routing and places data for apps and fleets.', floor: 3 },
+      { name: 'Nimbus for Startups', desc: 'Up to two years of cloud credits and technical mentors.', floor: 3 },
+    ] },
+  { id: 'haven', name: 'Haven AI', tagline: 'Safe, helpful AI assistants for work', block: [1, 4], style: 'terraces', height: 154,
+    primary: '#dcc9b0', accent: '#c2643a', glow: '#ffd9a8', district: 'C',
+    services: [
+      { name: 'Haven Assistant', desc: 'A careful AI assistant for analysis, writing and coding.', floor: 2 },
+      { name: 'Haven for Teams', desc: 'Shared projects, admin controls and data privacy for companies.', floor: 2 },
+      { name: 'Developer Platform', desc: 'APIs, tool use and agents for builders.', floor: 3 },
+      { name: 'Safety Research', desc: 'Interpretability and alignment research, shared with the field.', floor: 3 },
+    ] },
+  { id: 'bazaar', name: 'Bazaar One', tagline: 'Marketplace, payments and logistics for every seller', block: [4, 4], style: 'twin', height: 172,
+    primary: '#30343b', accent: '#e0b04a', glow: '#ffd27a', district: 'X',
+    services: [
+      { name: 'Bazaar Marketplace', desc: 'Sell to customers across India with one seller account.', floor: 2 },
+      { name: 'BazaarPay', desc: 'UPI, cards and pay-later at checkout. Settlements next day.', floor: 2 },
+      { name: 'Bazaar Logistics', desc: 'Pickup, warehousing and delivery to 19,000 pin codes.', floor: 3 },
+      { name: 'Seller Academy', desc: 'Free courses on listings, ads and growing a D2C brand.', floor: 3 },
+    ] },
+];
+// What stands on block (i, j). Core blocks are 0..N-1; the Manhattan ring runs from -RING to N+RING-1.
+export function blockKind(i, j) {
+  const core = i >= 0 && j >= 0 && i < CITY.N && j < CITY.N;
+  if (core) return DISTRICT_MAP[j][i] === 'P' ? 'plaza' : anchorAt(i, j) ? 'anchor' : 'plots';
+  if (i < -CITY.RING || j < -CITY.RING || i >= CITY.N + CITY.RING || j >= CITY.N + CITY.RING) return 'outside';
+  return inPark(i, j) ? 'park' : 'fabric';
+}
+export const anchorAt = (i, j) => ANCHORS.find((a) => a.block[0] === i && a.block[1] === j) || null;
+
+// Where a point is, in words: the district, an anchor HQ, the park, a ring neighbourhood or the river.
+export const RING_AREAS = { n: 'Uptown', s: 'Harbour Side', w: 'West Side', e: 'East Side' };
+export function areaAt(x, z) {
+  const H = WORLD_HALF, ax = Math.abs(x), az = Math.abs(z);
+  if (ax > H + 170 || az > H + 170) return { id: 'far', name: 'Across the river' };
+  if (ax > H + 50 || az > H + 50) return { id: 'river', name: 'The river' };
+  if (ax > H || az > H) return { id: 'front', name: 'Waterfront' };
+  const i = Math.floor((x + (CITY.N / 2) * CITY.PITCH) / CITY.PITCH), j = Math.floor((z + (CITY.N / 2) * CITY.PITCH) / CITY.PITCH);
+  const k = blockKind(i, j);
+  if (k === 'park') return { id: 'park', name: PARK.name, color: '#3f8f3a' };
+  if (k === 'anchor') { const a = anchorAt(i, j); return { id: 'a:' + a.id, name: `${a.name} HQ`, color: a.accent === '#111111' ? '#333333' : a.accent, district: DISTRICT_MAP[j][i] }; }
+  if (k === 'plaza') return { id: 'P', name: 'Founders Square', color: '#111111' };
+  if (k === 'plots') { const d = DISTRICT_MAP[j][i]; return { id: d, name: DISTRICTS[d].name, color: DISTRICTS[d].color, district: d }; }
+  const side = j < 0 ? 'n' : j >= CITY.N ? 's' : i < 0 ? 'w' : 'e';
+  return { id: 'ring-' + side, name: RING_AREAS[side], color: '#5b6470' };
+}
+// The anchor a plot sits right across the street from: blocks sharing a road with the anchor's block,
+// and only the two plots on the side that faces it (sx, sz = the plot's corner in its block).
+export function anchorNear(i, j, sx, sz) {
+  for (const a of ANCHORS) {
+    const di = a.block[0] - i, dj = a.block[1] - j;
+    if (Math.abs(di) + Math.abs(dj) !== 1) continue;
+    if ((di && sx === Math.sign(di)) || (dj && sz === Math.sign(dj))) return a;
+  }
+  return null;
+}
 
 // Rows = z (north to south), columns = x (west to east). P = central plaza.
 export const DISTRICT_MAP = [
@@ -53,10 +135,11 @@ export function generatePlots() {
   for (let j = 0; j < CITY.N; j++) {
     for (let i = 0; i < CITY.N; i++) {
       const d = DISTRICT_MAP[j][i];
-      if (d === 'P') continue;
+      if (d === 'P' || anchorAt(i, j)) continue;
       const c = blockCenter(i, j);
       const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
       corners.forEach(([sx, sz], k) => {
+        const near = anchorNear(i, j, sx, sz);
         out.push({
           id: `p${i}${j}${k}`,
           i, j, k,
@@ -65,6 +148,7 @@ export function generatePlots() {
           district: d,
           tier: isPrimeBlock(i, j) ? 'prime' : 'standard',
           facing: sz, // the building front faces the road on this z side
+          near: near ? near.id : null, // next door to an anchor tenant
         });
       });
     }
@@ -142,7 +226,8 @@ export const GROUNDS = [
   { id: 'showroom', name: 'Double-height showroom' }, { id: 'studio', name: 'Studio with roller door' },
 ];
 export const SCREENS = [
-  { id: 'network', name: 'City ad network (city promos when no ad)' }, { id: 'own', name: 'My brand + city ads' }, { id: 'off', name: 'No screen' },
+  { id: 'network', name: 'City ad network (city promos when no ad)' }, { id: 'own', name: 'My brand + city ads' },
+  { id: 'custom', name: 'My own message (always on)' }, { id: 'off', name: 'No screen' },
 ];
 export const SIGNS = [
   { id: 'crown', name: 'Rooftop letters' }, { id: 'blade', name: 'Vertical blade sign' }, { id: 'fascia', name: 'Above the entrance' },
@@ -250,4 +335,5 @@ export const LIMITS = {
   name: 40, tagline: 90, story: 1200, text: 500, url: 300, products: 12, team: 12, jobs: 8,
   image: 360000, // max length of a data-URL image (~260 KB)
   review: 400, metrics: 4,
+  screenTitle: 40, screenText: 90, roofText: 24, roofSub: 40,
 };

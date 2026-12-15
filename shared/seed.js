@@ -200,6 +200,17 @@ const REVIEW_TEXT = [
   'Exactly what I was looking for. Bookmarked.',
 ];
 
+// A few samples show off the rooftop billboard and the owner's own screen message.
+const SIGNS_DEMO = {
+  'PaisaPilot': { roofSign: { on: true, text: 'PaisaPilot', sub: 'Your money, on autopilot', bg: '#0b3d2e', fg: '#ffffff', logo: true } },
+  'Chai Republic': { roofSign: { on: true, text: 'Chai Republic', sub: 'Fresh chai, every street', bg: '#9c4a1a', fg: '#fff4e0', logo: true } },
+  'ShipFast': { roofSign: { on: true, text: 'Ship faster', sub: 'Preview every PR in 40 seconds', bg: '#111111', fg: '#b8f5d0', logo: true },
+    screen: 'custom', screenMsg: { title: 'Deploy previews in 40 s', text: 'Every pull request gets its own live link. Free for open source.', bg: '#111111', fg: '#b8f5d0' } },
+  'Glow Theory': { roofSign: { on: true, text: 'Glow Theory', sub: 'SPF 50, no white cast', bg: '#f6d6e0', fg: '#5a1f33', logo: true } },
+  'ArenaOne': { roofSign: { on: true, text: 'ArenaOne', sub: 'Esports nights · Fridays', bg: '#1a1033', fg: '#ffffff', logo: true } },
+  'Formly': { screen: 'custom', screenMsg: { title: 'Forms people finish', text: 'Templates that convert, made in minutes.', bg: '#2f6bff', fg: '#ffffff' } },
+};
+
 export function seedDemo(now = Date.now()) {
   const db = emptyDB();
   db.demo = true;
@@ -227,7 +238,7 @@ export function seedDemo(now = Date.now()) {
       story: `${s.name} started with a simple question: why is this still so hard? Today we build for people who want it done right, and we show our work in public. Walk around, try our products, and tell us what you think.`,
       board: { headline: s.tagline, announcement: s.status === 'hiring' ? 'We are hiring. See the jobs board on floor 1.' : 'New this month: check floor 2.', metrics: s.metrics || [] },
       products: s.products, team: [{ name: 'Founder', role: 'CEO' }, { name: 'Co-founder', role: 'CTO' }], jobs: s.jobs || [], perk: s.perk || null,
-      screen: 'network', sign: 'fascia', ...(LOOKS[s.name] || {}),
+      screen: 'network', sign: 'fascia', ...(LOOKS[s.name] || {}), ...(SIGNS_DEMO[s.name] || {}),
     }, now - 30 * 86400000);
     db.buildings[bid].openedAt = now - Math.floor(rand() * 10 + 3) * 86400000;
     if (s.status !== 'forsale') db.buildings[bid].status = s.status;

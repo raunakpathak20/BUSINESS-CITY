@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../shared/engine.js';
-import { generatePlots, FREE_FLOORS } from '../shared/config.js';
+import { generatePlots, FREE_FLOORS, ANCHORS, PARK, WORLD_HALF, blockCenter, areaAt } from '../shared/config.js';
 import { seedDemo } from '../shared/seed.js';
 
 const T0 = Date.UTC(2026, 11, 14, 10);
@@ -10,11 +10,63 @@ const DAY = 86400000;
 const fresh = () => { const db = E.emptyDB(); const a = E.createUser(db, { name: 'Asha', now: T0 }); const v = E.createUser(db, { name: 'Vik', now: T0 }); return { db, a, v }; };
 const std = () => generatePlots().filter((p) => p.tier === 'standard');
 
-test('128 plots, prime plots ring the plaza', () => {
+test('112 plots (4 blocks go to anchor HQs), prime plots ring the plaza', () => {
   const ps = generatePlots();
-  assert.equal(ps.length, 128);
+  assert.equal(ps.length, 112);
   assert.ok(ps.some((p) => p.tier === 'prime') && ps.some((p) => p.tier === 'standard'));
-  assert.equal(new Set(ps.map((p) => p.id)).size, 128);
+  assert.equal(new Set(ps.map((p) => p.id)).size, 112);
+  // no plot sits on an anchor block
+  for (const a of ANCHORS) { const c = blockCenter(a.block[0], a.block[1]); assert.ok(!ps.some((p) => Math.abs(p.x - c.x) < 40 && Math.abs(p.z - c.z) < 40)); }
+});
+
+test('plots next to an anchor are flagged, and only on the side that faces it', () => {
+  const ps = generatePlots();
+  const near = ps.filter((p) => p.near);
+  assert.equal(near.length, 32);
+  for (const p of near) {
+    const a = ANCHORS.find((x) => x.id === p.near); const c = blockCenter(a.block[0], a.block[1]);
+    assert.ok(Math.hypot(p.x - c.x, p.z - c.z) < 120, `${p.id} is close to ${a.name}`);
+  }
+});
+
+test('areaAt names districts, anchors, the park, the ring and the river', () => {
+  assert.equal(areaAt(0, 0).name, 'Founders Square');
+  const fr = ANCHORS[0], c = blockCenter(fr.block[0], fr.block[1]);
+  assert.equal(areaAt(c.x, c.z).name, `${fr.name} HQ`);
+  const pc = blockCenter(PARK.i0, PARK.j0);
+  assert.equal(areaAt(pc.x, pc.z).name, PARK.name);
+  assert.equal(areaAt(-450, 0).name, 'West Side');
+  assert.equal(areaAt(0, WORLD_HALF + 100).name, 'The river');
+});
+
+test('screen message and rooftop billboard are cleaned and saved', () => {
+  const { db, a: u } = fresh();
+  const a = u.id;
+  const bid = E.claimPlot(db, a, std()[0].id, T0).id;
+  E.updateBuilding(db, a, bid, { screen: 'custom', screenMsg: { title: 'x'.repeat(99), text: 'Hello', bg: 'red', fg: '#ABCDEF' },
+    roofSign: { on: true, text: 'Big sign', sub: 'line', bg: '#000000', fg: 'nope', logo: false, extra: 1 } }, Date.now());
+  const b = db.buildings[bid];
+  assert.equal(b.screen, 'custom');
+  assert.equal(b.screenMsg.title.length, 40);
+  assert.equal(b.screenMsg.bg, '#111111');
+  assert.equal(b.screenMsg.fg, '#abcdef');
+  assert.deepEqual(b.roofSign, { on: true, text: 'Big sign', sub: 'line', bg: '#000000', fg: '#ffffff', logo: false });
+  const pub = E.publicBuilding(db, bid, null, Date.now());
+  assert.equal(pub.roofSign.text, 'Big sign');
+  E.updateBuilding(db, a, bid, { roofSign: { on: false, text: 'kept' } }, Date.now());
+  assert.equal(E.publicBuilding(db, bid, null, Date.now()).roofSign, null);
+  assert.equal(E.publicBuilding(db, bid, a, Date.now()).roofSign.text, 'kept'); // the owner still sees the draft
+});
+
+test('HQ Row: visiting an anchor HQ stamps the passport once', () => {
+  const { db, a: u } = fresh();
+  const a = u.id;
+  const r1 = E.stampLandmark(db, a, 'anchor:' + ANCHORS[1].id, Date.now());
+  assert.equal(r1.stamps.length, 1);
+  assert.equal(E.stampLandmark(db, a, 'anchor:' + ANCHORS[1].id, Date.now()).stamps.length, 0);
+  assert.equal(E.stampLandmark(db, a, 'anchor:not-real', Date.now()).stamps.length, 0);
+  const pp = E.passport(db, a);
+  assert.ok(pp.stamps.some((s) => s.id === 'a:' + ANCHORS[1].id && s.done));
 });
 
 test('one free plot per founder; second needs payment', () => {

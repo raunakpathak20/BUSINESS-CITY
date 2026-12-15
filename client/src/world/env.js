@@ -11,7 +11,7 @@ const DAY_LEN = 600; // seconds for a full day in the city
 
 export function createEnv(renderer, scene, camera, { quality = 'high' } = {}) {
   const sky = new Sky();
-  sky.scale.setScalar(1800);
+  sky.scale.setScalar(3400);
   const U = sky.material.uniforms;
   U.turbidity.value = 5.5; U.rayleigh.value = 1.35; U.mieCoefficient.value = 0.004; U.mieDirectionalG.value = 0.82;
   scene.add(sky);
@@ -33,7 +33,7 @@ export function createEnv(renderer, scene, camera, { quality = 'high' } = {}) {
   sun.castShadow = true;
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
   scene.add(sun, sun.target);
-  scene.fog = new THREE.Fog(0xcfe0ea, 320, 1250);
+  scene.fog = new THREE.Fog(0xcfe0ea, 520, 2300);
 
   // Environment map baked from the sky (re-baked as the sun moves).
   const pmrem = new THREE.PMREMGenerator(renderer);

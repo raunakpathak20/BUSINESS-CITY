@@ -2,7 +2,7 @@
 // instanced body parts (one draw call per part for everyone) and animated on the CPU.
 // They are scenery only and are never counted as visitors anywhere in the product.
 import * as THREE from 'three';
-import { CITY, DISTRICT_MAP, blockCenter } from '../../../shared/config.js';
+import { CITY, DISTRICT_MAP, blockCenter, blockKind } from '../../../shared/config.js';
 import { KERB } from './city.js';
 import { rng } from './geo.js';
 
@@ -15,7 +15,7 @@ export function createPeople(scene, count = 260) {
   const R = rng('people');
   const people = [];
   const blocks = [];
-  for (let j = 0; j < CITY.N; j++) for (let i = 0; i < CITY.N; i++) if (DISTRICT_MAP[j][i] !== 'P') blocks.push(blockCenter(i, j));
+  for (let j = -CITY.RING; j < CITY.N + CITY.RING; j++) for (let i = -CITY.RING; i < CITY.N + CITY.RING; i++) { const k = blockKind(i, j); if (k !== 'plaza' && k !== 'park' && k !== 'outside') blocks.push(blockCenter(i, j)); }
   const E = 36.6; // walking line along the sidewalk (between shop fronts and the trees)
   const per = 8 * E;
   for (let k = 0; k < count; k++) {

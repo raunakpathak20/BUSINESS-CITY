@@ -37,7 +37,45 @@
 </header>
 
 <aside id="questMini" aria-live="polite"></aside>
-<canvas id="minimap" width="200" height="200" aria-label="Minimap. Click to walk there."></canvas>
+<canvas id="minimap" width="220" height="220" role="button" tabindex="0" aria-label="Minimap. Click to open the city map."></canvas>
+<button id="mapBtn" aria-label="Open the city map (M)">Map <kbd>M</kbd></button>
+<div id="cityMap" hidden role="dialog" aria-modal="true" aria-label="City map">
+  <div class="mapHead">
+    <div class="mapTitle"><b>City map</b><div id="mapInfo"></div></div>
+    <div class="mapTools"><input id="mapSearch" type="search" placeholder="Find an HQ, anchor or plot" aria-label="Find on the map"><button id="mapClose" class="btn" aria-label="Close the map">Close <kbd>M</kbd></button></div>
+  </div>
+  <div class="mapBody">
+    <canvas id="mapCanvas" aria-label="Map of Business City. Drag to move, scroll or pinch to zoom, click a place to travel."></canvas>
+    <div class="mapZoom"><button id="mapIn" aria-label="Zoom in">+</button><button id="mapOut" aria-label="Zoom out">−</button><button id="mapMe" aria-label="Centre on me">◎</button><button id="mapAll" aria-label="Show the whole city">⤢</button></div>
+    <aside class="mapSide">
+      <h4>Legend</h4>
+      <ul class="legend">
+        <li><i class="lg you"></i>You (arrow shows where you face)</li>
+        <li><i class="lg open"></i>Open plot, free</li>
+        <li><i class="lg prime"></i>Open plot, prime</li>
+        <li><i class="lg hq"></i>Startup HQ</li>
+        <li><i class="lg mine"></i>Your HQ</li>
+        <li><i class="lg anchor"></i>Anchor HQ (Frontier Labs, Nimbus…)</li>
+        <li><i class="lg crate"></i>Coin crate</li>
+        <li><i class="lg deal"></i>HQ with a City Deal</li>
+        <li><i class="lg metro"></i>Elevated metro</li>
+      </ul>
+      <h4>Show</h4>
+      <label class="check"><input type="checkbox" data-layer="plots" checked> Open plots</label>
+      <label class="check"><input type="checkbox" data-layer="names" checked> HQ names</label>
+      <label class="check"><input type="checkbox" data-layer="streets" checked> Street names</label>
+      <label class="check"><input type="checkbox" data-layer="crates" checked> Crates and deals</label>
+      <h4>Quick travel</h4>
+      <div class="quick">
+        <button class="btn" data-go="0,44">Founders Square</button>
+        <button class="btn" data-go="-130,-360">Founders Park</button>
+        <button class="btn" data-go="520,-200">East Bridge</button>
+        <button class="btn" data-go="0,-520">Waterfront</button>
+      </div>
+    </aside>
+    <div id="mapPop" hidden></div>
+  </div>
+</div>
 <span id="plotsLeft" class="sr"></span>
 <button id="prompt" hidden></button>
 <div id="drive" aria-label="Walk, ride, drive or fly"></div>

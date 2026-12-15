@@ -1,6 +1,6 @@
 // Business City: client entry. Owns the 3D world, the player, the camera and the glue to the UI.
 import * as THREE from 'three';
-import { CITY, DISTRICT_MAP, DISTRICTS, LANDMARKS, BILLBOARD_SPOTS, generatePlots, plotById, blockCenter } from '../../shared/config.js';
+import { CITY, DISTRICT_MAP, DISTRICTS, LANDMARKS, BILLBOARD_SPOTS, generatePlots, plotById, blockCenter, WORLD_HALF, areaAt } from '../../shared/config.js';
 import { buildCity, colliders, pickables, makePlotMarker, setBillboard, groundY, KERB, roads } from './world/city.js';
 import { makeBuilding, disposeBuilding, setNight } from './world/buildings.js';
 import { makeAvatar, animateAvatar, setAvatarColors, setPose } from './world/avatar.js';
@@ -13,6 +13,8 @@ import { jetModel, createJetPhysics, createRings, JET } from './world/jet.js';
 import { createPeople } from './world/people.js';
 import { setGlowLevel } from './world/geo.js';
 import { buildInterior } from './world/interior.js';
+import { anchorSummary } from './world/anchors.js';
+import { createCityMap } from './ui/map.js';
 import { burst, updateFx } from './world/fx.js';
 import { createLocalApi } from './api/local.js';
 import { createRemoteApi } from './api/remote.js';
@@ -21,7 +23,7 @@ import { $, $$, h, toast, closePanel, panelOpen } from './ui/dom.js';
 
 const api = (document.documentElement.dataset.mode || window.BC_MODE) === 'server' ? createRemoteApi() : createLocalApi();
 const plots = generatePlots();
-const LIMIT = (CITY.N / 2) * CITY.PITCH + 50;
+const LIMIT = WORLD_HALF + 50;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- Renderer, scene, lights ----------
@@ -40,14 +42,14 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 stage.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 2400);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 3600);
 let quality = 'high';
 try { quality = localStorage.getItem('bc.quality') || (matchMedia('(pointer: coarse)').matches ? 'low' : 'high'); } catch {}
 const env = createEnv(renderer, scene, camera, { quality });
 const screens = createScreenNetwork(env.state);
 const world = buildCity(scene, screens);
-const traffic = createTraffic(scene, matchMedia('(pointer: coarse)').matches ? 40 : 64);
-const crowd = createPeople(scene, matchMedia('(pointer: coarse)').matches ? 160 : 280);
+const traffic = createTraffic(scene, matchMedia('(pointer: coarse)').matches ? 60 : 110);
+const crowd = createPeople(scene, matchMedia('(pointer: coarse)').matches ? 200 : 380);
 const rides = createPlayerVehicles(scene);
 const skyLife = createSkyLife(scene, screens);
 const jetMesh = jetModel('#2f6bff'); jetMesh.visible = false; scene.add(jetMesh);
@@ -58,7 +60,7 @@ const dropDay = () => 'bc.drops.' + new Date().toISOString().slice(0, 10);
 const takenDrops = new Set((() => { try { return JSON.parse(localStorage.getItem(dropDay()) || '[]'); } catch { return []; } })());
 let dropBusy = false, dropNagAt = 0;
 let tour = null; // { stops: [{ x, y, z, bid, name }], i }
-window.__bc = { scene, camera, env, rides, traffic, go: (bid) => teleportToBuilding(bid), get app() { return app; }, get cam() { return cam; }, teleport: (x, z, y) => teleport(x, z, y), get player() { return player; }, get interior() { return interior; }, setMode: (m) => setMode(m), setTime: (t) => env.setTime(t) };
+window.__bc = { scene, camera, env, rides, traffic, go: (bid) => teleportToBuilding(bid), get app() { return app; }, get cam() { return cam; }, teleport: (x, z, y) => teleport(x, z, y), get player() { return player; }, get interior() { return interior; }, setMode: (m) => setMode(m), setTime: (t) => env.setTime(t), shotCam: (p, t) => { shotCam = p ? { p, t } : null; } };
 
 // ---------- Player ----------
 const player = makeAvatar({ body: '#2f6bff', head: '#f1c27d' });
@@ -103,6 +105,15 @@ const app = {
   },
   enterBuilding,
   goTo(bid) { closePanel(); teleportToBuilding(bid, true); },
+  anchors: () => world.anchors,
+  goPlot(pid, open = true) {
+    const p = plotById(pid); if (!p) return;
+    closePanel(); if (interior) exitInterior();
+    if (mode() === 'jet') setMode('walk', true);
+    teleport(p.x, p.z + p.facing * (CITY.PLOT / 2 + 3), p.facing > 0 ? 0 : Math.PI);
+    if (open) P.showPlot(app, pid);
+  },
+  goAnchor(id, enter) { closePanel(); teleportToBuilding('anchor:' + id, false); if (enter) enterBuilding('anchor:' + id); },
   metro(d) {
     if (d === 'P') { teleport(0, 44, 0); return; }
     let target = null;
@@ -189,6 +200,7 @@ function teleport(x, z, yaw) {
 }
 
 function doorOf(bid) {
+  if (String(bid).startsWith('anchor:')) { const a = world.anchors.find((x) => x.id === bid); return a ? { ...a.door, b: null } : null; }
   const b = app.city.buildings.find((x) => x.id === bid);
   const p = b && plotById(b.plotId);
   if (!p) return null;
@@ -200,7 +212,7 @@ function teleportToBuilding(bid, openCard) {
   if (!d) return toast('That HQ is not in the city any more.', 'bad');
   if (interior) exitInterior();
   teleport(d.x, d.z, d.yaw);
-  if (openCard) P.showBuildingCard(app, bid);
+  if (openCard) { if (String(bid).startsWith('anchor:')) P.showAnchor(app, bid.slice(7)); else P.showBuildingCard(app, bid); }
 }
 
 // Walk, ride or drive. Vehicles stay parked where you leave them.
@@ -398,7 +410,9 @@ function updatePlayer(dt) {
   animateAvatar(player, speedNow, dt);
 }
 
+let shotCam = null; // debug: a fixed camera for screenshots (window.__bc.shotCam)
 function updateCamera(dt) {
+  if (shotCam) { camera.position.set(...shotCam.p); camera.lookAt(...shotCam.t); return; }
   const t = player.position;
   const lookH = mode() === 'car' ? 1.6 : mode() === 'jet' ? 2.5 : 1.5;
   const off = new THREE.Vector3(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch)).multiplyScalar(cam.dist);
@@ -434,6 +448,10 @@ function updateNearest() {
     const dist = Math.hypot(d.x - px, d.z - pz);
     if (dist < (mode() === 'walk' ? 7 : 11) && dist < bd) { bd = dist; best = { type: 'building', id: b.id, label: `Enter ${b.name}` }; }
   }
+  for (const a of world.anchors) {
+    const dist = Math.hypot(a.door.x - px, a.door.z - pz);
+    if (dist < (mode() === 'walk' ? 8 : 12) && dist < bd) { bd = dist; best = { type: 'building', id: a.id, label: `Enter ${a.def.name} HQ` }; }
+  }
   for (const L of LANDMARKS) {
     const dist = Math.hypot(L.x - px, L.z - pz) - L.r;
     if (dist < 7 && dist < bd) { bd = dist; best = { type: 'landmark', id: L.id, label: L.name }; }
@@ -448,14 +466,14 @@ function updateNearest() {
     const el = $('#prompt');
     if (best) { el.innerHTML = `<kbd>E</kbd> ${h(best.label)}`; el.hidden = false; } else el.hidden = true;
   }
-  // District
-  const i = Math.floor((px + (CITY.N / 2) * CITY.PITCH) / CITY.PITCH), j = Math.floor((pz + (CITY.N / 2) * CITY.PITCH) / CITY.PITCH);
-  const d = i >= 0 && j >= 0 && i < CITY.N && j < CITY.N ? DISTRICT_MAP[j][i] : '';
-  if (d !== currentDistrict) {
-    currentDistrict = d;
-    $('#where').textContent = d === 'P' ? 'Founders Square' : d ? DISTRICTS[d].name : 'City limits';
-    $('#where').style.setProperty('--c', d && d !== 'P' ? DISTRICTS[d].color : '#111');
-    if (d && d !== 'P' && app.me) api.district(d).then(app.questDone).catch(() => {});
+  // Where you are: a district, an anchor HQ, the park, a ring neighbourhood or the waterfront
+  const area = areaAt(px, pz);
+  if (area.id !== currentDistrict) {
+    const prevDistrict = DISTRICTS[currentDistrict] ? currentDistrict : null;
+    currentDistrict = area.id;
+    $('#where').textContent = area.name;
+    $('#where').style.setProperty('--c', area.color || '#111');
+    if (area.district && area.district !== prevDistrict && app.me) api.district(area.district).then(app.questDone).catch(() => {});
   }
 }
 
@@ -476,13 +494,22 @@ function interact(t) {
 async function enterBuilding(bid) {
   if (mode() !== 'walk') setMode('walk', true);
   let b;
-  try { b = await api.building(bid); } catch (e) { return toast(e.message, 'bad'); }
+  const anchor = String(bid).startsWith('anchor:');
+  if (anchor) b = anchorSummary(bid);
+  else try { b = await api.building(bid); } catch (e) { return toast(e.message, 'bad'); }
+  if (!b) return;
   closePanel();
   interior = { b, floor: 1, view: buildInterior(b, 1, interiorOpts()) };
   resize();
   $('#interiorHud').hidden = false; $('#prompt').hidden = true; $('#minimap').hidden = true; $('#questMini').hidden = true; $('#joy').hidden = !isTouch; $('#drive').hidden = true;
   nearest = null;
   renderInteriorHud();
+  if (anchor) {
+    if (app.me) api.landmark(bid).then(app.questDone).catch(() => {});
+    toast(`Welcome to ${b.name}. Take the lift to see what they offer, floor by floor.`, '', 4000);
+    if (location.hash !== '#b-' + bid) history.replaceState(null, '', '#b-' + bid);
+    return;
+  }
   api.visit(bid).then((r) => {
     app.questDone(r);
     // Walking in is what unlocks a City Deal, so do it right away instead of making people hunt for a button.
@@ -516,7 +543,7 @@ function exitInterior() {
   resize();
 }
 async function refreshInterior() {
-  if (!interior) return;
+  if (!interior || interior.b.anchor) return;
   interior.b = await api.building(interior.b.id);
   setFloor(interior.floor);
 }
@@ -539,6 +566,13 @@ function renderInteriorHud() {
 function interiorPick(pick) {
   const b = interior.b;
   const again = () => refreshInterior().then(() => interiorPick(pick));
+  if (b.anchor) {
+    if (pick.type === 'product') return P.showService(app, b, pick.id);
+    if (pick.type === 'exit') return exitInterior();
+    if (pick.type === 'elevator') return showElevator();
+    if (pick.type === 'board' || pick.type === 'story') return P.showAnchor(app, b.anchor);
+    return toast(`${b.name} is an anchor company on HQ Row.`, '', 2500);
+  }
   if (pick.type === 'product') P.showProduct(app, b, pick.id);
   else if (pick.type === 'board') P.showText(b.board.headline || b.name, [b.board.announcement, ...(b.board.metrics || []).map((m) => `${m.label}: ${m.value}`), b.tagline].filter(Boolean).join('\n'));
   else if (pick.type === 'story') P.showText(`The story of ${b.name}`, b.story || 'Not written yet.');
@@ -627,6 +661,7 @@ canvas.addEventListener('pointerup', (e) => {
   if (interior) { if (hit.pick) interiorPick(hit.pick); else if (hit.point) interior.view.walkTo(hit.point); return; }
   if (hit.pick) {
     if (hit.pick.type === 'building') P.showBuildingCard(app, hit.pick.id);
+    else if (hit.pick.type === 'anchor') P.showAnchor(app, hit.pick.id);
     else interact(hit.pick);
   } else if (hit.point && mode() === 'walk') walkTo = { x: hit.point.x, z: hit.point.z };
 });
@@ -637,6 +672,10 @@ canvas.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 addEventListener('keydown', (e) => {
+  if (cityMap.open) { // the map takes the keyboard while it is open
+    if (e.code === 'Escape' || (e.code === 'KeyM' && !e.target.closest('input'))) { e.preventDefault(); cityMap.hide(); }
+    return;
+  }
   if (e.target.closest('input,textarea,select,[contenteditable]')) return;
   if (e.code === 'Escape') { if (!$('#modal').hidden) return; if (panelOpen()) closePanel(); else if (interior) exitInterior(); return; }
   if (interior) {
@@ -647,7 +686,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE' || e.code === 'Enter') { if (nearest) { e.preventDefault(); interact(nearest); } return; }
   if (e.code === 'KeyQ') cam.yaw += 0.3;
   if (e.code === 'KeyR') cam.yaw -= 0.3;
-  if (e.code === 'KeyM') P.showMetro(app);
+  if (e.code === 'KeyM') { if (cityMap.open) cityMap.hide(); else cityMap.show(); }
   if (e.code === 'Slash') { e.preventDefault(); P.showDirectory(app); }
   if (e.code === 'KeyV') setMode({ walk: 'bike', bike: 'car', car: 'jet', jet: 'walk' }[mode()]);
   if (e.code === 'Digit1') setMode('walk');
@@ -746,29 +785,20 @@ function claimNearest() {
 }
 
 // ---------- Minimap ----------
-const mm = $('#minimap'), mg = mm.getContext('2d');
-function drawMinimap() {
-  const W = mm.width, s = W / (CITY.N * CITY.PITCH + 40), o = W / 2;
-  mg.fillStyle = '#e9e6df'; mg.fillRect(0, 0, W, W);
-  for (let j = 0; j < CITY.N; j++) for (let i = 0; i < CITY.N; i++) {
-    const d = DISTRICT_MAP[j][i], c = blockCenter(i, j);
-    mg.fillStyle = d === 'P' ? '#d9d3c7' : DISTRICTS[d].color; mg.globalAlpha = d === 'P' ? 1 : 0.35;
-    mg.fillRect(o + (c.x - 40) * s, o + (c.z - 40) * s, 80 * s, 80 * s);
-  }
-  mg.globalAlpha = 1;
-  mg.strokeStyle = '#ffffff'; mg.lineWidth = Math.max(2, CITY.ROAD * s);
-  for (const n of roads.nodes) for (const l of n.links) { const m2 = roads.nodes[l]; if (m2.id < n.id) continue; mg.beginPath(); mg.moveTo(o + n.x * s, o + n.z * s); mg.lineTo(o + m2.x * s, o + m2.z * s); mg.stroke(); }
-  for (const b of app.city.buildings) { const p = plotById(b.plotId); if (!p) continue; mg.fillStyle = b.ownerId === app.me?.user.id ? '#e5484d' : '#111'; mg.fillRect(o + p.x * s - 3, o + p.z * s - 3, 6, 6); }
-  for (const d of drops.positions()) { mg.fillStyle = '#ffb800'; mg.strokeStyle = '#7a4b00'; mg.lineWidth = 1.5; mg.beginPath(); mg.arc(o + d.x * s, o + d.z * s, d.sponsored ? 5 : 4, 0, Math.PI * 2); mg.fill(); mg.stroke(); }
-  const px = o + player.position.x * s, pz = o + player.position.z * s;
-  mg.save(); mg.translate(px, pz); mg.rotate(-player.rotation.y + Math.PI);
-  mg.fillStyle = '#2f6bff'; mg.strokeStyle = '#fff'; mg.lineWidth = 2;
-  mg.beginPath(); mg.moveTo(0, -8); mg.lineTo(6, 6); mg.lineTo(-6, 6); mg.closePath(); mg.fill(); mg.stroke(); mg.restore();
-}
-mm.addEventListener('click', (e) => {
-  const r = mm.getBoundingClientRect(); const W = mm.width, s = W / (CITY.N * CITY.PITCH + 40);
-  walkTo = { x: ((e.clientX - r.left) * (W / r.width) - W / 2) / s, z: ((e.clientY - r.top) * (W / r.width) - W / 2) / s };
+const mm = $('#minimap');
+const cityMap = createCityMap({
+  app, world, plots, drops,
+  getPlayer: () => ({ x: player.position.x, z: player.position.z, yaw: player.rotation.y }),
+  travel: (x, z, yaw) => { if (interior) exitInterior(); if (mode() === 'jet') setMode('walk', true); teleport(x, z, yaw); },
+  goPlot: (pid) => app.goPlot(pid, true),
+  showPlot: (pid) => P.showPlot(app, pid),
+  showHq: (bid) => P.showBuildingCard(app, bid),
+  showAnchor: (id) => P.showAnchor(app, id),
 });
+function drawMinimap() { cityMap.drawMini(mm); if (cityMap.open) cityMap.tick(); }
+mm.addEventListener('click', () => cityMap.show());
+mm.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cityMap.show(); } });
+$('#mapBtn').onclick = () => cityMap.show();
 
 // ---------- Day and night ----------
 function updateDay(dt) {
@@ -850,7 +880,7 @@ function frame() {
     traffic.update(dt, t, obstacles);
     crowd.update(dt);
     skyLife.update(dt, t, env.state.night);
-    if ((scrTimer += dt) > 0.1) { scrTimer = 0; screens.update(t); }
+    screens.update(t); // each channel redraws only while it moves, at most 30 times a second
     if ((hudTimer += dt) > 0.15 && mode() !== 'walk') {
       hudTimer = 0; const k = $('#kmh'); if (k) k.textContent = Math.round(Math.abs(mode() === 'jet' ? speedNow : rides.state.v) * 3.6);
       const a = $('#alt'); if (a) a.textContent = Math.round(player.position.y);
@@ -872,7 +902,10 @@ function frame() {
     const bandY = (t * 2.2) % 15.5;
     for (const m of plotMarkers.values()) {
       m.userData.ring.scale.set(pulse, pulse, 1);
-      if (m.userData.band) { m.userData.band.position.y = bandY; m.userData.holo.visible = Math.hypot(m.position.x - camera.position.x, m.position.z - camera.position.z) > 26 || camera.position.y > 24; }
+      // the hologram shows only when you are close to the plot and near the ground
+      const hd = Math.hypot(m.position.x - camera.position.x, m.position.z - camera.position.z);
+      m.userData.holo.visible = hd > 16 && hd < 70 && camera.position.y < 40;
+      if (m.userData.holo.visible) m.userData.band.position.y = bandY;
     }
     if ((nearTimer += dt) > 0.12) { nearTimer = 0; updateNearest(); }
     if ((mmTimer += dt) > 0.2) { mmTimer = 0; drawMinimap(); }
@@ -886,6 +919,11 @@ let arrived = false;
 function route() {
   const hsh = location.hash.slice(1);
   if (hsh.startsWith('ref-')) { app.refFromUrl = hsh.slice(4); return; }
+  if (hsh.startsWith('b-anchor:')) {
+    const bid = hsh.slice(2);
+    if (world.anchors.some((a) => a.id === bid)) { $('#intro').hidden = true; teleportToBuilding(bid, false); enterBuilding(bid); }
+    return;
+  }
   if (hsh.startsWith('b-')) {
     const bid = hsh.slice(2);
     if (app.city.buildings.some((b) => b.id === bid)) {

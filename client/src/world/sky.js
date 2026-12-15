@@ -24,12 +24,13 @@ export function createSkyLife(scene, screens) {
   // ---- Clouds ----
   const cloudTex = [0, 1, 2].map(cloudTexture);
   const clouds = [];
-  for (let i = 0; i < 26; i++) {
-    const m = new THREE.SpriteMaterial({ map: cloudTex[i % 3], transparent: true, depthWrite: false, opacity: 0.85, fog: false });
+  // High and sparse, so they never hide the skyline from the jet or the aerial views.
+  for (let i = 0; i < 20; i++) {
+    const m = new THREE.SpriteMaterial({ map: cloudTex[i % 3], transparent: true, depthWrite: false, opacity: 0.7, fog: false });
     const s = new THREE.Sprite(m);
-    const w = 160 + R() * 220;
-    s.scale.set(w, w * 0.42, 1);
-    s.position.set((R() - 0.5) * 1800, 200 + R() * 120, (R() - 0.5) * 1800);
+    const w = 220 + R() * 260;
+    s.scale.set(w, w * 0.4, 1);
+    s.position.set((R() - 0.5) * 3000, 480 + R() * 140, (R() - 0.5) * 3000);
     s.userData.v = 2 + R() * 3;
     scene.add(s); clouds.push(s);
   }
@@ -103,8 +104,8 @@ export function createSkyLife(scene, screens) {
     update(dt, t, night) {
       // clouds drift with the wind and wrap around
       for (const c of clouds) {
-        c.position.x += c.userData.v * dt; if (c.position.x > 950) c.position.x = -950;
-        c.material.opacity = 0.85 - night * 0.6;
+        c.position.x += c.userData.v * dt; if (c.position.x > 1500) c.position.x = -1500;
+        c.material.opacity = 0.7 - night * 0.5;
         c.material.color.setScalar(1 - night * 0.75);
       }
       // birds circle in loose flocks

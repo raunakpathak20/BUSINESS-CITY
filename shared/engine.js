@@ -7,7 +7,7 @@ import {
   STATUSES, QUESTS, STREAK_COINS, STREAK_FREEZES_PER_WEEK, FOUNDER_STEPS, LIMITS,
   REFERRALS_FOR_BONUS_FLOOR, INACTIVE_WARN_DAYS, INACTIVE_RELEASE_DAYS, GRAND_OPENING_HOURS,
   BILLBOARD_SPOTS, MARKETPLACE_FEE_PCT, FACADES, WINDOWS, GROUNDS, SCREENS, SIGNS, CATEGORIES,
-  DISTRICT_CATEGORY, SCREEN_AD_SLOTS, templateById, DROPS, PASSPORT, CROWD, RACE, LANDMARKS,
+  DISTRICT_CATEGORY, SCREEN_AD_SLOTS, templateById, DROPS, PASSPORT, CROWD, RACE, LANDMARKS, ANCHORS,
 } from './config.js';
 
 export class AppError extends Error {
@@ -205,7 +205,16 @@ export function allowedFloors(db, b, now) {
 }
 
 const BUILDING_FIELDS = ['name', 'tagline', 'template', 'primary', 'accent', 'floors', 'roof', 'status', 'website', 'logo', 'story', 'board', 'products', 'team', 'jobs', 'perk', 'deal',
-  'category', 'facade', 'windows', 'ground', 'screen', 'sign', 'trim', 'glow'];
+  'category', 'facade', 'windows', 'ground', 'screen', 'sign', 'trim', 'glow', 'screenMsg', 'roofSign'];
+// The owner's own message on their HQ screen, and the NYC-style billboard on their roof.
+export function cleanScreenMsg(v) {
+  const o = v && typeof v === 'object' ? v : {};
+  return { title: str(o.title, LIMITS.screenTitle), text: str(o.text, LIMITS.screenText), bg: color(o.bg, '#111111'), fg: color(o.fg, '#ffffff') };
+}
+export function cleanRoofSign(v) {
+  const o = v && typeof v === 'object' ? v : {};
+  return { on: o.on === true, text: str(o.text, LIMITS.roofText), sub: str(o.sub, LIMITS.roofSub), bg: color(o.bg, '#111111'), fg: color(o.fg, '#ffffff'), logo: o.logo !== false };
+}
 const inList = (list, v) => list.some((x) => x.id === v);
 
 export function updateBuilding(db, uid, bid, patch, now) {
@@ -226,6 +235,8 @@ export function updateBuilding(db, uid, bid, patch, now) {
   if ('sign' in patch && inList(SIGNS, patch.sign)) b.sign = patch.sign;
   if ('trim' in patch) b.trim = color(patch.trim, b.trim || '#2b2b2b');
   if ('glow' in patch) b.glow = color(patch.glow, b.glow || '#ffd98a');
+  if ('screenMsg' in patch) b.screenMsg = cleanScreenMsg(patch.screenMsg);
+  if ('roofSign' in patch) b.roofSign = cleanRoofSign(patch.roofSign);
   if ('status' in patch) {
     if (!STATUSES[patch.status] || patch.status === 'dormant') fail('bad_status', 'Unknown status.');
     if (patch.status === 'forsale' && !Object.values(db.listings).some((l) => l.bid === bid && l.active)) fail('need_listing', 'Create a sale listing at the Auction House first.');
@@ -290,7 +301,7 @@ function summary(db, b, now) {
     id: b.id, plotId: b.plotId, district: b.district, name: b.name || 'Coming soon', tagline: b.tagline,
     template: b.template, primary: b.primary, accent: b.accent, floors: b.floors, roof: b.roof, status: b.status,
     category: b.category, facade: b.facade, windows: b.windows, ground: b.ground, screen: b.screen, sign: b.sign,
-    trim: b.trim, glow: b.glow,
+    trim: b.trim, glow: b.glow, screenMsg: b.screenMsg || null, roofSign: b.roofSign && b.roofSign.on ? b.roofSign : null,
     logo: b.logo, verified: b.verified, demo: b.demo, ownerId: b.ownerId,
     opening: b.openedAt && now - b.openedAt < GRAND_OPENING_HOURS * 3600000,
     featured: b.ent.featured > now, score: s.score, products: b.products.length, hiring: b.jobs.length > 0,
@@ -337,6 +348,7 @@ export function publicBuilding(db, bid, uid, now) {
   const redeemed = uid ? db.redemptions[`${uid}:${bid}`] : null;
   return {
     ...summary(db, b, now),
+    ...(isOwner ? { roofSign: b.roofSign || null } : {}), // the owner also sees a saved sign that is switched off
     tagline: b.tagline, website: b.website, story: b.story, board: b.board, products: b.products, team: b.team, jobs: b.jobs,
     perk: b.perk ? { text: b.perk.text, cost: b.perk.cost, code: isOwner || redeemed ? b.perk.code : null } : null,
     deal: dealOn(b, now) || (isOwner && b.deal) ? { title: b.deal.title, free: b.deal.free, until: b.deal.until, days: b.deal.days,
@@ -749,13 +761,15 @@ export function collectDrop(db, uid, bid, now) {
 
 // ---------- City Passport ----------
 const STAMP_LABEL = (kind, id) => kind === 'd' ? `${DISTRICTS[id]?.name} stamp` : kind === 'l' ? `${LANDMARKS.find((x) => x.id === id)?.name} stamp`
+  : kind === 'a' ? `${ANCHORS.find((x) => x.id === id)?.name} HQ stamp`
   : kind === 'rings' ? 'Sky Rings stamp' : `${id} HQs visited`;
-function pass(u) { return (u.passport ||= { d: [], l: [], hq: [], rings: false, citizen: false }); }
+function pass(u) { const p = (u.passport ||= { d: [], l: [], hq: [], rings: false, citizen: false }); p.a ||= []; return p; }
 function stamp(db, uid, kind, id, now) {
   const u = db.users[uid]; if (!u) return [];
   const p = pass(u); const out = [];
   if (kind === 'd' && DISTRICTS[id] && !p.d.includes(id)) { p.d.push(id); out.push(STAMP_LABEL('d', id)); }
   if (kind === 'l' && PASSPORT.landmarks.includes(id) && !p.l.includes(id)) { p.l.push(id); out.push(STAMP_LABEL('l', id)); }
+  if (kind === 'a' && ANCHORS.some((x) => x.id === id) && !p.a.includes(id)) { p.a.push(id); out.push(STAMP_LABEL('a', id)); }
   if (kind === 'rings' && !p.rings) { p.rings = true; out.push(STAMP_LABEL('rings')); }
   if (kind === 'hq' && !p.hq.includes(id) && p.hq.length < 500) {
     p.hq.push(id);
@@ -773,7 +787,10 @@ const passportCore = (p) => Object.keys(DISTRICTS).every((d) => p.d.includes(d))
 
 export function stampLandmark(db, uid, id, now) {
   if (!uid || !db.users[uid]) return { stamps: [] };
-  return { stamps: stamp(db, uid, 'l', String(id), now) };
+  const s = String(id);
+  // Anchor HQs ("HQ Row") are stamped the same way as landmarks: id "anchor:<id>".
+  if (s.startsWith('anchor:')) return { stamps: stamp(db, uid, 'a', s.slice(7), now) };
+  return { stamps: stamp(db, uid, 'l', s, now) };
 }
 
 export function passport(db, uid) {
@@ -781,6 +798,7 @@ export function passport(db, uid) {
   const stamps = [
     ...Object.values(DISTRICTS).map((d) => ({ id: 'd:' + d.id, group: 'Districts', label: d.name, color: d.color, done: p.d.includes(d.id) })),
     ...PASSPORT.landmarks.map((l) => ({ id: 'l:' + l, group: 'Landmarks', label: LANDMARKS.find((x) => x.id === l)?.name || l, done: p.l.includes(l) })),
+    ...ANCHORS.map((a) => ({ id: 'a:' + a.id, group: 'HQ Row', label: `${a.name} HQ`, color: a.accent, done: p.a.includes(a.id) })),
     { id: 'rings', group: 'Sky', label: 'Fly the Sky Rings', done: p.rings },
     ...PASSPORT.hqMilestones.map((n, i) => ({ id: 'hq' + n, group: 'HQs', label: `Visit ${n} HQs`, done: p.hq.length >= n, core: i === 0 })),
   ];

@@ -1,6 +1,7 @@
 // Every panel and dialog in the city. Each one is planned around one job for one person
 // (see docs/FEATURE_PLAYBOOK.md); comments name the behavioural principle a choice relies on.
-import { DISTRICTS, SKUS, TEMPLATES, ROOFS, STATUSES, CATEGORIES, FACADES, WINDOWS, GROUNDS, SCREENS, SIGNS, templateById, MAX_FLOORS, FREE_FLOORS, LIMITS, MARKETPLACE_FEE_PCT, plotById, REFERRALS_FOR_BONUS_FLOOR } from '../../../shared/config.js';
+import { DISTRICTS, SKUS, TEMPLATES, ROOFS, STATUSES, CATEGORIES, FACADES, WINDOWS, GROUNDS, SCREENS, SIGNS, templateById, MAX_FLOORS, FREE_FLOORS, LIMITS, MARKETPLACE_FEE_PCT, plotById, REFERRALS_FOR_BONUS_FLOOR, ANCHORS, generatePlots, CITY } from '../../../shared/config.js';
+import { wordmarkCanvas } from '../world/anchors.js';
 import { $, $$, h, inr, inrShort, ago, stars, openPanel, closePanel, modal, toast, bars, readImage, copy } from './dom.js';
 
 const statusChip = (s) => s && s !== 'open' && STATUSES[s] ? `<span class="chip" style="--c:${STATUSES[s].color}">${h(STATUSES[s].label)}</span>` : '';
@@ -49,12 +50,14 @@ export function showPlot(app, plotId) {
   const d = DISTRICTS[p.district];
   const hasFree = app.me && app.myBuildings().some((b) => app.city.plots[b.plotId]?.kind === 'free');
   const sku = p.tier === 'prime' ? SKUS.plotPrime : SKUS.plotStd;
+  const anchor = p.near && ANCHORS.find((a) => a.id === p.near);
   // Zero-price effect (Shampanier, Mazar and Ariely 2007): "Free" is shown as the headline offer.
   openPanel(p.tier === 'prime' ? 'Prime plot' : 'Available plot', `
     <div class="hero" style="--c:${d.color}"><b>${h(d.name)}</b><span>${h(d.blurb)}</span></div>
+    ${anchor ? `<div class="nearAnchor"><img alt="" src="${wordmarkUrl(anchor)}"><span>Next door to <b>${h(anchor.name)} HQ</b>. Its visitors walk past this plot.</span></div>` : ''}
     <ul class="facts">
-      <li><span>Plot</span><b>${h(p.id.toUpperCase())}</b></li>
-      <li><span>Location</span><b>${p.tier === 'prime' ? 'Next to Founders Square (highest footfall)' : 'District street'}</b></li>
+      <li><span>Plot</span><b>${h(p.id.toUpperCase())} · ${CITY.PLOT} m × ${CITY.PLOT} m</b></li>
+      <li><span>Location</span><b>${[p.tier === 'prime' ? 'Next to Founders Square (highest footfall)' : 'District street', anchor ? `beside ${h(anchor.name)} HQ` : ''].filter(Boolean).join(', ')}</b></li>
       <li><span>Includes</span><b>Your HQ, ${FREE_FLOORS} free floors, a lobby board and a showroom</b></li>
     </ul>
     ${!hasFree && p.tier !== 'prime' ? `<div class="offer"><div><b class="big">Free</b><span>Your first plot. One per founder.</span></div><button class="btn primary" id="claim">Claim this plot</button></div>` : ''}
@@ -71,6 +74,47 @@ export function showPlot(app, plotId) {
       const r = await checkout(app, sku.id, plotId);
       if (r && r.buildingId) { await app.reload(); closePanel(); app.celebrate(r.buildingId); showEditor(app, r.buildingId, 'look', true); }
     });
+  });
+}
+
+// ---------- Anchor companies (HQ Row) ----------
+const wmCache = new Map();
+export function wordmarkUrl(a, dark = true) {
+  const k = a.id + dark;
+  if (!wmCache.has(k)) wmCache.set(k, wordmarkCanvas(a, 640, 120, dark).toDataURL());
+  return wmCache.get(k);
+}
+export function showAnchor(app, id) {
+  const a = ANCHORS.find((x) => x.id === id); if (!a) return;
+  const near = generatePlots().filter((p) => p.near === id);
+  const open = near.filter((p) => !app.city.plots[p.id]);
+  openPanel(`${a.name} HQ`, `
+    <img class="wordmark" alt="${h(a.name)}" src="${wordmarkUrl(a)}">
+    <p class="tag">${h(a.tagline)}</p>
+    <div class="chips"><span class="chip" style="--c:#111">Anchor company</span><span class="chip" style="--c:${DISTRICTS[a.district].color}">${h(DISTRICTS[a.district].name)}</span><span class="chip" style="--c:#6b7280">Demo tenant</span></div>
+    <h4>Inside the tower</h4>
+    <ul class="svc">${a.services.map((s) => `<li><b>${h(s.name)}</b><span>Floor ${s.floor}</span><p>${h(s.desc)}</p></li>`).join('')}</ul>
+    <div class="row"><button class="btn primary" id="aEnter">Walk in</button><button class="btn" id="aDoor">Go to the door</button></div>
+    <h4>Plots next door</h4>
+    ${open.length ? `<p class="muted">${open.length} of ${near.length} plots facing ${h(a.name)} are open. Startups here get the anchor's foot traffic.</p>
+      <div class="plotPicks">${open.slice(0, 8).map((p) => `<button class="pp ${p.tier}" data-p="${p.id}"><b>${h(p.id.toUpperCase())}</b><span>${p.tier === 'prime' ? 'Prime' : 'Standard'}</span></button>`).join('')}</div>`
+      : '<p class="muted">Every plot next to this HQ is taken. Try another anchor.</p>'}
+    <p class="fine">The anchor companies in this demo are fictional. A real company can take an anchor block with a custom tower and its services inside: see the Pitch desk.</p>`, (root) => {
+    $('#aEnter', root).addEventListener('click', () => app.goAnchor(id, true));
+    $('#aDoor', root).addEventListener('click', () => app.goAnchor(id, false));
+    $$('[data-p]', root).forEach((b) => b.addEventListener('click', () => app.goPlot(b.dataset.p)));
+  });
+}
+export function showService(app, b, pid) {
+  const p = b.products.find((x) => x.id === pid); if (!p) return;
+  const a = ANCHORS.find((x) => x.id === b.anchor);
+  openPanel(p.name, `
+    <div class="chips"><span class="chip" style="--c:#111">${h(b.name)}</span>${p.badge ? `<span class="chip" style="--c:${h(b.accent)}">${h(p.badge)}</span>` : ''}<span class="chip" style="--c:#6b7280">Floor ${p.floor}</span></div>
+    <p class="big">${h(p.name)}</p>
+    <p>${h(p.desc)}</p>
+    <p class="fine">${h(b.name)} is a fictional anchor company in this demo city, so there is no outside link.</p>
+    ${a ? '<button class="btn" id="sMore">About this HQ and the plots next door</button>' : ''}`, (root) => {
+    $('#sMore', root)?.addEventListener('click', () => showAnchor(app, a.id));
   });
 }
 
@@ -170,13 +214,15 @@ export async function checkout(app, skuId, target, extra = {}) {
 }
 
 // ---------- Editor ----------
-const TABS = [['look', 'Look'], ['board', 'Board & story'], ['products', 'Products'], ['team', 'Team & jobs'], ['perk', 'Perk & deal'], ['grow', 'Grow'], ['stats', 'Analytics']];
+const TABS = [['look', 'Look'], ['signs', 'Screen & billboard'], ['board', 'Board & story'], ['products', 'Products'], ['team', 'Team & jobs'], ['perk', 'Perk & deal'], ['grow', 'Grow'], ['stats', 'Analytics']];
 
 export async function showEditor(app, bid, tab = 'look', fresh = false) {
   let b; try { b = await app.api.building(bid); } catch (e) { return err(e); }
   if (!b.isOwner) return showBuildingCard(app, bid);
   const draft = JSON.parse(JSON.stringify({ name: b.name === 'Coming soon' ? '' : b.name, tagline: b.tagline, template: b.template, primary: b.primary, accent: b.accent, floors: b.floors, roof: b.roof, status: b.status, website: b.website, logo: b.logo, story: b.story, board: b.board, products: b.products, team: b.team, jobs: b.jobs, perk: b.perk, deal: b.deal ? { title: b.deal.title, code: b.deal.code, free: b.deal.free, days: b.deal.days || 14 } : null,
-    category: b.category, facade: b.facade, windows: b.windows, ground: b.ground, screen: b.screen, sign: b.sign, trim: b.trim || '#2b2b2b', glow: b.glow || '#ffd98a' }));
+    category: b.category, facade: b.facade, windows: b.windows, ground: b.ground, screen: b.screen, sign: b.sign, trim: b.trim || '#2b2b2b', glow: b.glow || '#ffd98a',
+    screenMsg: b.screenMsg || { title: '', text: '', bg: b.primary || '#111111', fg: '#ffffff' },
+    roofSign: b.roofSign || { on: false, text: '', sub: '', bg: '#111111', fg: '#ffffff', logo: true } }));
   let dirty = false;
   const j = app.me?.journey;
   const journey = j ? `<div class="journey"><div class="jtop"><b>Founder journey</b><span>${j.done} of ${j.total}</span></div><div class="meter"><i style="width:${Math.round((j.done / j.total) * 100)}%"></i></div>
@@ -222,6 +268,29 @@ export async function showEditor(app, bid, tab = 'look', fresh = false) {
       <p class="fine" id="floorHint">${FREE_FLOORS} floors are free forever. Taller buildings are seen from further away and hold more products.</p>
       <h3>Logo</h3>
       <div class="row"><img class="logo" id="logoPrev" alt="" src="${draft.logo ? h(draft.logo) : app.initialsLogo(draft.name || '?', draft.accent)}"><label class="btn">Upload logo<input type="file" id="f_logo" accept="image/png,image/jpeg,image/webp" hidden></label>${draft.logo ? '<button class="btn ghost" id="rmLogo">Remove</button>' : ''}</div>`;
+    if (tab === 'signs') return `
+      <h3>LED screen on your HQ</h3>
+      <p class="muted">Choose what your building's screen shows. "My own message" keeps your words on it all the time; the other modes mix in the city's ads and announcements.</p>
+      <div class="form"><label>Screen shows<select id="s_mode">${SCREENS.map((x) => `<option value="${x.id}" ${draft.screen === x.id ? 'selected' : ''}>${x.name}</option>`).join('')}</select></label></div>
+      <div class="form two ${draft.screen === 'custom' ? '' : 'dim'}" id="s_custom">
+        <label>Headline<input id="s_title" maxlength="${LIMITS.screenTitle}" value="${h(draft.screenMsg.title)}" placeholder="${h(draft.name || 'Your headline')}"></label>
+        <label>Message<input id="s_text" maxlength="${LIMITS.screenText}" value="${h(draft.screenMsg.text)}" placeholder="${h(draft.tagline || 'Now open. Walk in and say hi.')}"></label>
+        <label>Background<input type="color" id="s_bg" value="${h(draft.screenMsg.bg)}"></label>
+        <label>Text colour<input type="color" id="s_fg" value="${h(draft.screenMsg.fg)}"></label>
+      </div>
+      <div class="signPrev" id="s_prev" style="--bg:${h(draft.screenMsg.bg)};--fg:${h(draft.screenMsg.fg)}"><b>${h(draft.screenMsg.title || draft.name || 'Your headline')}</b><span>${h(draft.screenMsg.text || draft.tagline || '')}</span></div>
+      <h3>Rooftop billboard</h3>
+      <p class="muted">A lit billboard on your roof, New York style: your logo and name, seen from the street, the jet and across the skyline. Free for every HQ.</p>
+      <label class="check"><input type="checkbox" id="r_on" ${draft.roofSign.on ? 'checked' : ''}> Show a billboard on my roof</label>
+      <div class="form two ${draft.roofSign.on ? '' : 'dim'}" id="r_form">
+        <label>Big text<input id="r_text" maxlength="${LIMITS.roofText}" value="${h(draft.roofSign.text)}" placeholder="${h(draft.name || 'Your name')}"></label>
+        <label>Small line<input id="r_sub" maxlength="${LIMITS.roofSub}" value="${h(draft.roofSign.sub)}" placeholder="${h(draft.tagline || 'What you do')}"></label>
+        <label>Background<input type="color" id="r_bg" value="${h(draft.roofSign.bg)}"></label>
+        <label>Text colour<input type="color" id="r_fg" value="${h(draft.roofSign.fg)}"></label>
+        <label class="check"><input type="checkbox" id="r_logo" ${draft.roofSign.logo ? 'checked' : ''}> Show my logo</label>
+      </div>
+      <div class="signPrev wide" id="r_prev" style="--bg:${h(draft.roofSign.bg)};--fg:${h(draft.roofSign.fg)}">${draft.roofSign.logo ? `<img alt="" src="${draft.logo ? h(draft.logo) : app.initialsLogo(draft.name || '?', draft.accent)}">` : ''}<div><b>${h(draft.roofSign.text || draft.name || 'Your name')}</b><span>${h(draft.roofSign.sub || draft.tagline || '')}</span></div></div>
+      <p class="fine">Keep it honest and readable: no claims you cannot back up, nothing offensive. Signs that break the city rules can be switched off.</p>`;
     if (tab === 'board') return `
       <div class="form">
         <label>Board headline<input id="f_bh" maxlength="60" value="${h(draft.board.headline)}"></label>
@@ -285,6 +354,16 @@ export async function showEditor(app, bid, tab = 'look', fresh = false) {
     bind('#f_roof', (v) => draft.roof = v); bind('#f_status', (v) => draft.status = v);
     bind('#f_trim', (v) => draft.trim = v); bind('#f_glow', (v) => draft.glow = v);
     for (const k of ['facade', 'windows', 'ground', 'sign', 'screen']) bind('#f_' + k, (v) => draft[k] = v);
+    // Screen & billboard
+    const signPrev = () => {
+      const sp = $('#s_prev', root); if (sp) { sp.style.setProperty('--bg', draft.screenMsg.bg); sp.style.setProperty('--fg', draft.screenMsg.fg); sp.querySelector('b').textContent = draft.screenMsg.title || draft.name || 'Your headline'; sp.querySelector('span').textContent = draft.screenMsg.text || draft.tagline || ''; }
+      const rp = $('#r_prev', root); if (rp) { rp.style.setProperty('--bg', draft.roofSign.bg); rp.style.setProperty('--fg', draft.roofSign.fg); rp.querySelector('b').textContent = draft.roofSign.text || draft.name || 'Your name'; rp.querySelector('span').textContent = draft.roofSign.sub || draft.tagline || ''; }
+    };
+    bind('#s_mode', (v) => { draft.screen = v; $('#s_custom', root)?.classList.toggle('dim', v !== 'custom'); });
+    for (const [id, k] of [['#s_title', 'title'], ['#s_text', 'text'], ['#s_bg', 'bg'], ['#s_fg', 'fg']]) bind(id, (v) => { draft.screenMsg[k] = v; signPrev(); });
+    for (const [id, k] of [['#r_text', 'text'], ['#r_sub', 'sub'], ['#r_bg', 'bg'], ['#r_fg', 'fg']]) bind(id, (v) => { draft.roofSign[k] = v; signPrev(); });
+    $('#r_on', root)?.addEventListener('change', (e) => { draft.roofSign.on = e.target.checked; $('#r_form', root).classList.toggle('dim', !draft.roofSign.on); live(); });
+    $('#r_logo', root)?.addEventListener('change', (e) => { draft.roofSign.logo = e.target.checked; live(); render(); });
     // Business type: one click gives a building that fits, which the founder then tweaks (IKEA effect, Norton et al. 2012).
     const cat = $('#f_cat', root);
     if (cat) cat.addEventListener('change', () => {

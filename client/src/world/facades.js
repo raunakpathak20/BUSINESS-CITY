@@ -254,3 +254,28 @@ export function roofMaterial() {
   }
   return new THREE.MeshStandardMaterial({ map: roofTex, roughness: 0.95 });
 }
+
+// Night lights that do not repeat: the facade tile has only 16 windows, so on a tall tower the lit
+// pattern would show as a checkerboard. This picks, per window and per building face, whether its
+// light is on and how bright, from a hash in the shader. `lit` is the share of windows left on.
+export function scatterLights(m, lit = 0.6) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uLit = { value: lit };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWNrm = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\nuniform float uLit;\nfloat bcHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      #ifdef USE_EMISSIVEMAP
+      {
+        float face = abs(vWNrm.z) > 0.5 ? vWPos.z : vWPos.x;
+        vec2 cell = floor(vEmissiveMapUv * 4.0) + vec2(floor(face * 0.37) * 1.7, floor(face * 0.37) * 0.31 + sign(vWNrm.x + vWNrm.z) * 3.0);
+        float on = step(bcHash(cell), uLit);
+        totalEmissiveRadiance *= on * (0.45 + 0.85 * bcHash(cell + 7.13));
+      }
+      #endif`);
+  };
+  m.customProgramCacheKey = () => 'bc-scatter-lights';
+  return m;
+}

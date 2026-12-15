@@ -6,7 +6,11 @@
 import * as THREE from 'three';
 import { SKUS, DISTRICTS, MARKETPLACE_FEE_PCT } from '../../../shared/config.js';
 
-const W = 512, H = 256, SLIDE = 7; // seconds per slide
+// Slides are laid out on a 512 x 256 grid and drawn at 2x for sharp text. A slide moves only in its
+// first seconds (the push transition and its entrance), then holds still: the texture is not
+// re-uploaded while nothing changes, and nothing ever flashes to black or flickers.
+const W = 512, H = 256, SLIDE = 8; // seconds per slide
+const SCALE = 2, TRANS = 0.6, INTRO = 2.9, FPS = 30;
 const FONT = '"Space Grotesk", Inter, system-ui, sans-serif';
 
 function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
@@ -35,12 +39,9 @@ function img(src) {
 function bg(g, a, b, p, t) {
   const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, a); gr.addColorStop(1, b);
   g.fillStyle = gr; g.fillRect(0, 0, W, H);
-  // slow moving light sweep
-  const x = ((t * 60) % (W * 2)) - W / 2;
-  const sw = g.createLinearGradient(x - 120, 0, x + 120, 0); sw.addColorStop(0, 'rgba(255,255,255,0)'); sw.addColorStop(0.5, 'rgba(255,255,255,0.08)'); sw.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = sw; g.fillRect(0, 0, W, H);
 }
-function progress(g, p, color = 'rgba(255,255,255,0.85)') { g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(0, H - 5, W, 5); g.fillStyle = color; g.fillRect(0, H - 5, W * p, 5); }
+// Slides used to carry a running progress bar; it forced a texture upload every frame, so it is gone.
+function progress() {}
 function tag(g, text, x, y, fill, color = '#111') { g.font = `700 16px ${FONT}`; const w = g.measureText(text).width + 20; g.fillStyle = fill; rr(g, x, y, w, 26, 13); g.fill(); g.fillStyle = color; g.fillText(text, x + 10, y + 19); return w; }
 
 function slideAd(g, ad, p, t) {
@@ -96,7 +97,7 @@ function housePromos(city) {
     g.fillStyle = '#f2b705'; g.font = `700 16px ${FONT}`; g.fillText('PITCH STADIUM · THIS WEEK', 26, 40);
     g.fillStyle = '#fff'; g.font = `700 42px ${FONT}`; g.fillText('Pitch Battle', 26, 96);
     g.font = `500 21px ${FONT}`; g.fillStyle = 'rgba(255,255,255,0.88)'; g.fillText('Founders pitch. The city votes.', 26, 132); g.fillText('One vote per person, every week.', 26, 160);
-    const pulse = 0.6 + Math.sin(t * 5) * 0.4; g.fillStyle = `rgba(229,72,77,${pulse})`; g.beginPath(); g.arc(W - 60, 50, 10, 0, 7); g.fill();
+    g.fillStyle = '#e5484d'; g.beginPath(); g.arc(W - 60, 50, 10, 0, 7); g.fill();
     g.fillStyle = '#fff'; g.font = `700 15px ${FONT}`; g.fillText('LIVE', W - 44, 56);
     tag(g, 'Vote at the stadium  →', 26, 192, '#f2b705');
     progress(g, p, '#f2b705');
@@ -170,29 +171,56 @@ function slideClock(g, p, t, env) {
   g.textAlign = 'left'; progress(g, p);
 }
 
+// The owner's own message ("custom" screen mode): their logo, title and text in their colours.
+function slideCustom(g, b, p) {
+  const m = b.screenMsg || {};
+  const bgc = m.bg || b.primary || '#111111', fg = m.fg || '#ffffff';
+  g.fillStyle = bgc; g.fillRect(0, 0, W, H);
+  const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, 'rgba(255,255,255,0.06)'); gr.addColorStop(1, 'rgba(0,0,0,0.18)');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  const k = ease(p * 6);
+  const logo = img(b.logo);
+  const hasLogo = logo && logo.complete && logo.naturalWidth;
+  const x0 = hasLogo ? 150 : 30;
+  if (hasLogo) { g.fillStyle = '#fff'; rr(g, 26, 40, 104, 104, 18); g.fill(); g.drawImage(logo, 32, 46, 92, 92); }
+  g.globalAlpha = k; g.fillStyle = fg;
+  const title = m.title || b.name || '';
+  fit(g, title, W - x0 - 26, 44); g.fillText(title, x0 + (1 - k) * 24, 92);
+  g.font = `500 22px ${FONT}`; g.globalAlpha = k * 0.92; wrap(g, m.text || b.tagline || '', x0, 128, W - x0 - 26, 28, 3);
+  g.globalAlpha = 1;
+  g.font = `600 16px ${FONT}`; g.fillStyle = fg; g.globalAlpha = 0.75; g.fillText(b.name ? `${b.name} · walk in` : 'Walk in', 26, H - 24); g.globalAlpha = 1;
+}
+
 // ---------- Channels ----------
 class Channel {
   constructor(offset, brand) {
-    this.c = document.createElement('canvas'); this.c.width = W; this.c.height = H;
+    this.c = document.createElement('canvas'); this.c.width = W * SCALE; this.c.height = H * SCALE;
     this.g = this.c.getContext('2d');
-    this.tex = new THREE.CanvasTexture(this.c); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 4;
+    this.tex = new THREE.CanvasTexture(this.c); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 8;
     this.tex.userData.shared = true;
-    this.offset = offset; this.brand = brand || null; this.acc = 1;
+    this.offset = offset; this.brand = brand || null; this.only = null;
+    this.key = ''; this.still = false; this.drawnAt = -1;
   }
+  invalidate() { this.key = ''; }
   draw(slides, t) {
-    const list = this.brand ? interleave(this.brand, slides) : slides;
+    const list = this.only ? [this.only] : this.brand ? interleave(this.brand, slides) : slides;
     if (!list.length) return;
-    const k = Math.floor((t + this.offset * SLIDE) / SLIDE);
-    const p = ((t + this.offset * SLIDE) % SLIDE) / SLIDE;
-    const g = this.g; g.save(); g.textBaseline = 'alphabetic'; g.textAlign = 'left';
-    list[((k % list.length) + list.length) % list.length](g, p, t);
-    // fade between slides
-    const edge = Math.min(p, 1 - p) * SLIDE;
-    if (edge < 0.25) { g.fillStyle = `rgba(0,0,0,${1 - edge / 0.25})`; g.fillRect(0, 0, W, H); }
-    // LED pixel grid for realism
-    g.fillStyle = 'rgba(0,0,0,0.14)';
-    for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 1);
-    g.restore();
+    const tt = t + this.offset * SLIDE;
+    const k = Math.floor(tt / SLIDE), s = tt - k * SLIDE, p = s / SLIDE;
+    const n = list.length, idx = ((k % n) + n) % n, prev = (((k - 1) % n) + n) % n;
+    const moving = n > 1 && s < INTRO;
+    const key = idx + ':' + n;
+    if (!moving && this.still && key === this.key) return;          // still: keep the uploaded texture
+    if (moving && key === this.key && t - this.drawnAt < 1 / FPS) return; // cap the animation rate
+    const g = this.g;
+    g.setTransform(SCALE, 0, 0, SCALE, 0, 0); g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.globalAlpha = 1;
+    const tr = n > 1 ? Math.min(1, s / TRANS) : 1;
+    if (tr < 1) { // push transition: the old slide leaves to the left as the new one comes in
+      const e = 1 - Math.pow(1 - tr, 3);
+      g.save(); g.translate(-W * e, 0); list[prev](g, 1, t); g.restore();
+      g.save(); g.translate(W * (1 - e), 0); list[idx](g, p, t); g.restore();
+    } else { g.save(); list[idx](g, n > 1 ? p : 1, t); g.restore(); }
+    this.key = key; this.still = !moving; this.drawnAt = t;
     this.tex.needsUpdate = true;
   }
 }
@@ -211,10 +239,12 @@ export function createScreenNetwork(envState) {
   return {
     // A material for a building screen. mode 'own' alternates the brand with the network.
     material(b) {
-      if (b && b.screen === 'own') {
+      if (b && (b.screen === 'own' || b.screen === 'custom')) {
         let ch = brandCh.get(b.id);
         if (!ch) { ch = new Channel(Math.random() * 3); brandCh.set(b.id, ch); }
         ch.brand = (g, p, t) => slideBrand(g, b, p, t);
+        ch.only = b.screen === 'custom' ? (g, p) => slideCustom(g, b, p) : null;
+        ch.invalidate();
         return matFor(ch);
       }
       return matFor(channels[assign++ % channels.length]);
@@ -238,6 +268,8 @@ export function createScreenNetwork(envState) {
         if (i === 2) out.push(clock);
       }
       slides = out;
+      for (const ch of channels) ch.invalidate();
+      for (const ch of brandCh.values()) ch.invalidate();
     },
     // Redraw a few times a second (cheap): screens animate without costing frame rate.
     update(t) {

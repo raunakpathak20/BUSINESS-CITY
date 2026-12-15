@@ -1,19 +1,22 @@
 // The static city: terrain, river, roads, junctions with working signals, sidewalks, street
-// furniture, Founders Square with its landmarks, an elevated metro, and hoardings on open plots.
+// furniture, Founders Square with its landmarks, an elevated metro, and clearly marked open plots.
 // Layout follows Kevin Lynch's five elements of a legible city: paths (named roads), edges (river,
 // metro viaduct), districts (gateway pylons in district colours), nodes (the square, junctions)
 // and landmarks (stadium, auction house, city hall, clock tower). A legible city is one people
 // can build a mental map of, so they keep exploring instead of getting lost.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CITY, DISTRICT_MAP, DISTRICTS, LANDMARKS, BILLBOARD_SPOTS, blockCenter } from '../../../shared/config.js';
+import { CITY, DISTRICT_MAP, DISTRICTS, LANDMARKS, BILLBOARD_SPOTS, ANCHORS, blockCenter, WORLD_HALF, PARK, blockKind } from '../../../shared/config.js';
+import { buildManhattan } from './manhattan.js';
+import { buildAnchors } from './anchors.js';
 import { labelTexture, billboardTexture } from './textures.js';
 import { Kit, KIT_MATS, rng, shade } from './geo.js';
 
 export const colliders = []; // {x, z, hw, hd} axis-aligned boxes
 export const pickables = []; // meshes that can be clicked
 
-const N = CITY.N, PITCH = CITY.PITCH, ROAD = CITY.ROAD, HALF = (N / 2) * PITCH; // HALF = 300
+const N = CITY.N, PITCH = CITY.PITCH, ROAD = CITY.ROAD, HALF = (N / 2) * PITCH; // HALF = 300: the startup district
+const RING = CITY.RING, OUT = WORLD_HALF;                 // OUT = 500: the whole built city
 export const KERB = 0.25;      // sidewalk height
 const SW = 6;                  // sidewalk width
 const PLAZA = PITCH - ROAD / 2; // 90: half size of Founders Square
@@ -34,12 +37,14 @@ export function labelSprite(text, scale = 1, bg, fg) {
 }
 
 // ---------- Road network (shared with traffic AI) ----------
-// Nodes are junctions on a 7x7 grid. The four links into the centre are pedestrianised
-// (Founders Square), so the middle node does not exist.
+// Nodes are junctions on an 11x11 grid (the startup district plus the Manhattan ring). The four links
+// into the centre are pedestrianised (Founders Square), and Founders Park has no streets inside it.
 export const roads = { nodes: [], byKey: new Map() };
-const nodeKey = (a, b) => a * 10 + b;
-for (let a = 0; a <= N; a++) for (let b = 0; b <= N; b++) {
+export const nodeKey = (a, b) => (a + 20) * 100 + (b + 20);
+const parkInside = (a, b) => a > PARK.i0 && a <= PARK.i1 && b > PARK.j0 && b <= PARK.j1;
+for (let a = -RING; a <= N + RING; a++) for (let b = -RING; b <= N + RING; b++) {
   if (a === N / 2 && b === N / 2) continue;
+  if (parkInside(a, b)) continue;
   const n = { id: roads.nodes.length, a, b, x: (a - N / 2) * PITCH, z: (b - N / 2) * PITCH, links: [] };
   roads.nodes.push(n); roads.byKey.set(nodeKey(a, b), n);
 }
@@ -47,7 +52,7 @@ for (const n of roads.nodes) for (const [da, db] of [[1, 0], [-1, 0], [0, 1], [0
   const m = roads.byKey.get(nodeKey(n.a + da, n.b + db));
   if (m) n.links.push(m.id);
 }
-roads.nodes.forEach((n) => { n.signal = n.links.length >= 3; n.offset = ((n.a * 7 + n.b * 3) % 8) * 3; });
+roads.nodes.forEach((n) => { n.signal = n.links.length >= 3; n.offset = ((((n.a * 7 + n.b * 3) % 8) + 8) % 8) * 3; });
 export const roadSegments = [];
 for (const n of roads.nodes) for (const l of n.links) if (l > n.id) roadSegments.push([n, roads.nodes[l]]);
 
@@ -60,19 +65,23 @@ export function signalFor(node, axis, t) {
   return k >= 13 && k < 23 ? 'g' : k >= 23 && k < 25.5 ? 'a' : 'r';
 }
 
+const PARK_X0 = blockCenter(PARK.i0, 0).x - CITY.BLOCK / 2, PARK_X1 = blockCenter(PARK.i1, 0).x + CITY.BLOCK / 2;
+const PARK_Z0 = blockCenter(0, PARK.j0).z - CITY.BLOCK / 2, PARK_Z1 = blockCenter(0, PARK.j1).z + CITY.BLOCK / 2;
 // Where the ground is raised (sidewalks, blocks and the square) for walking and driving.
 export function groundY(x, z) {
   const ax = Math.abs(x), az = Math.abs(z);
   if (ax < PLAZA && az < PLAZA) return KERB;
-  if (ax > HALF + ROAD / 2 || az > HALF + ROAD / 2) return ax < HALF + ROAD / 2 + SW && az < HALF + ROAD / 2 + SW ? KERB : 0;
+  if (x > PARK_X0 && x < PARK_X1 && z > PARK_Z0 && z < PARK_Z1) return KERB;
+  if (ax > OUT + ROAD / 2 || az > OUT + ROAD / 2) return ax < OUT + ROAD / 2 + SW && az < OUT + ROAD / 2 + SW ? KERB : 0;
   const lx = ((x + HALF) % PITCH + PITCH) % PITCH, lz = ((z + HALF) % PITCH + PITCH) % PITCH;
   return lx > ROAD / 2 && lx < PITCH - ROAD / 2 && lz > ROAD / 2 && lz < PITCH - ROAD / 2 ? KERB : 0;
 }
 
 // Street names. Roads running east-west are "Streets", north-south ones are "Roads".
-const EW = ['Harbour Street', 'Ledger Street', 'Studio Street', 'Founders Avenue', 'Market Street', 'Venture Street', 'Riverside Street'];
-const NS = ['Canal Road', 'Arcade Road', 'Mint Road', 'Square Road', 'Bazaar Road', 'Pitch Road', 'Metro Road'];
-export const streetName = (axis, k) => (axis === 'x' ? EW[k] : NS[k]);
+// Index 0 is the outermost line of the Manhattan ring (k = a + RING).
+export const EW = ['Waterfront Drive', 'Park Avenue North', 'Harbour Street', 'Ledger Street', 'Studio Street', 'Founders Avenue', 'Market Street', 'Venture Street', 'Riverside Street', 'Bridge Street', 'Harbourfront Drive'];
+export const NS = ['West Side Drive', 'Broadway', 'Canal Road', 'Arcade Road', 'Mint Road', 'Square Road', 'Bazaar Road', 'Pitch Road', 'Metro Road', 'Lexington Road', 'East Side Drive'];
+export const streetName = (axis, k) => (axis === 'x' ? EW[k + RING] : NS[k + RING]);
 
 // ---------- Textures ----------
 function roadTexture() {
@@ -136,25 +145,6 @@ function poolTexture() {
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-function hoardingTexture(prime) {
-  const c = cv(1024, 128), g = c.getContext('2d');
-  const base = prime ? '#1b1406' : '#0f1a24';
-  g.fillStyle = base; g.fillRect(0, 0, 1024, 128);
-  for (let x = 0; x < 1024; x += 512) {
-    g.fillStyle = prime ? '#c9a227' : '#b8f5d0'; g.fillRect(x, 0, 12, 128);
-    g.fillStyle = '#fff'; g.font = '700 40px "Space Grotesk", Inter, sans-serif'; g.fillText(prime ? 'PRIME PLOT · OPEN' : 'THIS PLOT IS OPEN', x + 32, 56);
-    g.font = '500 26px Inter, sans-serif'; g.fillStyle = prime ? '#f2d57e' : '#b8f5d0'; g.fillText('Build your startup HQ here · Business City', x + 32, 98);
-  }
-  return tex(c, 1, 1);
-}
-function latticeTexture() {
-  const c = cv(64, 64), g = c.getContext('2d');
-  g.strokeStyle = '#f2b705'; g.lineWidth = 5;
-  g.strokeRect(2, 2, 60, 60); g.beginPath(); g.moveTo(0, 0); g.lineTo(64, 64); g.stroke();
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-
-// A flat quad from 4 corners with explicit UVs (for road segments).
 function quad(p0, p1, p2, p3, y) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([p0.x, y, p0.z, p1.x, y, p1.z, p2.x, y, p2.z, p3.x, y, p3.z], 3));
@@ -188,29 +178,30 @@ export function buildCity(scene, screens) {
   const signals = buildSignals(scene, kit);
   buildPlaza(scene, kit, screens, anim);
   const metro = buildMetro(scene, kit);
-  const skyMat = buildSkyline(scene);
+  const city = buildManhattan(scene, { colliders, kerb: KERB, addTrees });
+  const anchors = buildAnchors(scene, { colliders, kerb: KERB, addTrees, pickables });
   const billboards = buildBillboards(scene, kit);
   scene.add(kit.build());
 
   return {
-    billboards,
+    billboards, park: city.park, bridges: city.bridges, anchors: anchors.list,
     update(dt, t, night) {
       signals.update(t);
       furniture.pools.material.opacity = night * 0.42;
       furniture.pools.visible = night > 0.02;
       metro.update(dt);
-      skyMat.emissiveIntensity = 0.02 + night * 0.55;
+      city.update(night); anchors.update(night);
       for (const a of anim) a(dt, t);
     },
   };
 }
 
 function buildTerrain(scene, kit) {
-  const grass = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600), mat(0xffffff, { map: grassTexture() }));
-  grass.material.map.repeat.set(220, 220);
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(4400, 4400), mat(0xffffff, { map: grassTexture() }));
+  grass.material.map.repeat.set(370, 370);
   grass.rotation.x = -Math.PI / 2; grass.position.y = -0.02; grass.receiveShadow = true; scene.add(grass);
   // Outer sidewalk ring beyond the boundary roads.
-  const o = HALF + ROAD / 2;
+  const o = OUT + ROAD / 2;
   const pave = mat(0xffffff, { map: pavingTexture() }); pave.map.repeat.set(1, 1);
   const ring = [];
   for (const s of [-1, 1]) {
@@ -219,7 +210,7 @@ function buildTerrain(scene, kit) {
   }
   ring.forEach((g) => kit.add(g, '#c9c4ba'));
   // River: an edge that closes the city, with stone embankments.
-  const rIn = HALF + 55, rOut = HALF + 95;
+  const rIn = OUT + 50, rOut = OUT + 170;
   const water = new THREE.Mesh(new THREE.RingGeometry(rIn, rOut, 4, 1, Math.PI / 4), new THREE.MeshStandardMaterial({ color: 0x2f5d6e, roughness: 0.08, metalness: 0.35, envMapIntensity: 1.4 }));
   water.rotation.x = -Math.PI / 2; water.position.y = 0.05; water.scale.set(Math.SQRT2, Math.SQRT2, 1); scene.add(water);
   for (const r of [rIn, rOut]) {
@@ -228,10 +219,10 @@ function buildTerrain(scene, kit) {
       kit.box(1.2, 1.4, 2 * r + 2, '#b9b2a4', { x: s * r, y: -0.1 });
     }
   }
-  // Park trees between the outer sidewalk and the river.
+  // Waterfront promenade: a row of trees between the outer sidewalk and the river.
   const R = rng('park'); const spots = [];
-  for (let i = 0; i < 220; i++) {
-    const side = i % 4, t = (R() - 0.5) * 2 * (HALF + 40), d = o + SW + 8 + R() * 24;
+  for (let i = 0; i < 260; i++) {
+    const side = i % 4, t = (R() - 0.5) * 2 * (OUT + 40), d = o + SW + 6 + R() * 12;
     const [x, z] = side === 0 ? [t, -d] : side === 1 ? [t, d] : side === 2 ? [-d, t] : [d, t];
     spots.push([x, z, 0.9 + R() * 0.7]);
   }
@@ -259,32 +250,33 @@ function buildRoads(scene) {
 function buildBlocks(scene, kit) {
   const tops = [];
   const B = CITY.BLOCK;
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    if (DISTRICT_MAP[j][i] === 'P') continue;
+  for (let j = -RING; j < N + RING; j++) for (let i = -RING; i < N + RING; i++) {
+    const kind = blockKind(i, j);
+    if (kind === 'plaza' || kind === 'park' || kind === 'outside') continue;
     const c = blockCenter(i, j);
     const g = new THREE.PlaneGeometry(B, B).rotateX(-Math.PI / 2).translate(c.x, KERB, c.z);
     const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 20, uv.getY(k) * 20);
     tops.push(g);
-    // granite kerbs and a district-coloured inlay line along the sidewalk
-    const col = DISTRICTS[DISTRICT_MAP[j][i]].color;
+    // block sides (the visible kerb face) and granite kerbs
+    kit.box(B - 0.3, KERB - 0.01, B - 0.3, '#a7a39b', { x: c.x, y: (KERB - 0.01) / 2, z: c.z });
     for (const s of [-1, 1]) {
       kit.box(B, KERB, 0.35, '#9d9a94', { x: c.x, y: KERB / 2, z: c.z + s * (B / 2 - 0.17) });
       kit.box(0.35, KERB, B, '#9d9a94', { x: c.x + s * (B / 2 - 0.17), y: KERB / 2, z: c.z });
+    }
+    if (kind !== 'plots') continue;
+    // startup blocks: a district-coloured inlay line along the sidewalk and a green courtyard cross
+    const col = DISTRICTS[DISTRICT_MAP[j][i]].color;
+    for (const s of [-1, 1]) {
       kit.box(B - 2, 0.02, 0.25, col, { x: c.x, y: KERB + 0.01, z: c.z + s * (B / 2 - SW - 0.2) });
       kit.box(0.25, 0.02, B - 2, col, { x: c.x + s * (B / 2 - SW - 0.2), y: KERB + 0.01, z: c.z });
     }
-    // block interior: a green courtyard cross between the four plots
     kit.box(10, 0.12, B - 2 * SW - 4, '#5d8b49', { x: c.x, y: KERB + 0.06, z: c.z }, 'leaf');
     kit.box(B - 2 * SW - 4, 0.12, 10, '#5d8b49', { x: c.x, y: KERB + 0.06, z: c.z }, 'leaf');
   }
   const pave = new THREE.MeshStandardMaterial({ map: pavingTexture(), roughness: 0.9 });
   const m = new THREE.Mesh(mergeInto(tops), pave); m.receiveShadow = true; scene.add(m);
-  // block sides (visible kerb face)
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    if (DISTRICT_MAP[j][i] === 'P') continue;
-    const c = blockCenter(i, j);
-    kit.box(B - 0.3, KERB - 0.01, B - 0.3, '#a7a39b', { x: c.x, y: (KERB - 0.01) / 2, z: c.z });
-  }
+  // Founders Park sits on one raised slab with a kerb all round.
+  kit.box(PARK_X1 - PARK_X0 - 0.3, KERB - 0.01, PARK_Z1 - PARK_Z0 - 0.3, '#a7a39b', { x: (PARK_X0 + PARK_X1) / 2, y: (KERB - 0.01) / 2, z: (PARK_Z0 + PARK_Z1) / 2 });
   // District gateway pylons at each district's outer corner (Lynch: districts need clear entrances).
   const seen = new Set();
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -341,7 +333,7 @@ function treeGeometry() {
   _treeGeo = { crown, trunk };
   return _treeGeo;
 }
-function addTrees(scene, spots, seed) {
+export function addTrees(scene, spots, seed) {
   const R = rng(seed);
   const { crown, trunk } = treeGeometry();
   const trunks = new THREE.InstancedMesh(trunk, mat(0x5e4532, { roughness: 0.95 }), spots.length);
@@ -380,10 +372,24 @@ function buildStreetFurniture(scene, kit, screens) {
   const hydrant = (x, z) => { kit.cyl(0.14, 0.17, 0.7, 8, '#c8312e', { x, y: KERB + 0.35, z }); kit.sphere(0.15, '#c8312e', { x, y: KERB + 0.72, z }); };
   const bollard = (x, z) => kit.cyl(0.1, 0.12, 0.9, 8, '#3a3d41', { x, y: KERB + 0.45, z }, 'metal');
 
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const d = DISTRICT_MAP[j][i]; if (d === 'P') continue;
+  for (let j = -RING; j < N + RING; j++) for (let i = -RING; i < N + RING; i++) {
+    const kind = blockKind(i, j);
+    if (kind === 'plaza' || kind === 'park' || kind === 'outside') continue;
     const c = blockCenter(i, j);
     const E = 38.6; // kerb-side line of the sidewalk
+    if (kind === 'fabric') {
+      // Manhattan blocks: street trees and a lamp mid-block on each side; the buildings do the rest.
+      for (const [ax, s] of [['x', -1], ['x', 1], ['z', -1], ['z', 1]]) {
+        const ry = ax === 'x' ? (s > 0 ? 0 : Math.PI) : (s > 0 ? Math.PI / 2 : -Math.PI / 2);
+        lampAt(ax === 'x' ? c.x : c.x + s * E, ax === 'x' ? c.z + s * E : c.z, ry);
+        for (const t of [-28, 28]) {
+          const x = ax === 'x' ? c.x + t : c.x + s * (E - 0.4), z = ax === 'x' ? c.z + s * (E - 0.4) : c.z + t;
+          trees.push([x, z, 0.75 + R() * 0.3, KERB]);
+        }
+        if (R() < 0.3) hydrant(ax === 'x' ? c.x - 12 : c.x + s * (E - 0.3), ax === 'x' ? c.z + s * (E - 0.3) : c.z - 12);
+      }
+      continue;
+    }
     for (const [ax, s] of [['x', -1], ['x', 1], ['z', -1], ['z', 1]]) {
       // for edges along x (constant z = c.z + s*E) the road is on side s in z
       for (const t of [-27, 0, 27]) {
@@ -443,7 +449,7 @@ function buildSignals(scene, kit) {
       const x = n.x + sx * 11.6, z = n.z + sz * 11.6;
       // only where a road actually arrives from that side
       const fromA = n.a + fx, fromB = n.b + fz;
-      if (!roads.byKey.get(fromA * 10 + fromB)) continue;
+      if (!roads.byKey.get(nodeKey(fromA, fromB))) continue;
       kit.cyl(0.1, 0.13, 5.2, 8, '#2d3135', { x, y: KERB + 2.6, z }, 'metal');
       kit.box(0.4, 1.5, 0.4, '#1b1d20', { x: x + fx * 0.25, y: KERB + 4.6, z: z + fz * 0.25 }, 'metal');
       kit.box(0.35, 0.5, 0.35, '#e7c43c', { x, y: KERB + 1.2, z }); // push-button box for pedestrians
@@ -618,15 +624,22 @@ function buildPlaza(scene, kit, screens, anim) {
   });
 }
 
-// An elevated metro line around the city, on its own viaduct, with a train that runs all day.
+// An elevated metro line, NYC-style: a steel viaduct over the ring road that frames the startup
+// district, with pillars on the median (never in a junction) and a train that runs all day.
 function buildMetro(scene, kit) {
-  const r = HALF + 40, h = 11;
+  const r = HALF, h = 11;
   for (const s of [-1, 1]) {
-    kit.box(2 * r + 6, 1.4, 6, '#bdb8ae', { y: h, z: s * r });
-    kit.box(6, 1.4, 2 * r + 6, '#bdb8ae', { x: s * r, y: h });
-    for (let t = -r; t <= r; t += 30) {
-      kit.box(2, h, 2, '#b3ada2', { x: t, y: h / 2, z: s * r });
-      kit.box(2, h, 2, '#b3ada2', { x: s * r, y: h / 2, z: t });
+    kit.box(2 * r + 6, 1.4, 6, '#6d6a66', { y: h, z: s * r }, 'metal');
+    kit.box(6, 1.4, 2 * r + 6, '#6d6a66', { x: s * r, y: h }, 'metal');
+    for (const o of [-2.9, 2.9]) { // parapet girders
+      kit.box(2 * r + 6, 0.9, 0.25, '#4f4c48', { y: h + 1.1, z: s * r + o }, 'metal');
+      kit.box(0.25, 0.9, 2 * r + 6, '#4f4c48', { x: s * r + o, y: h + 1.1 }, 'metal');
+    }
+    for (let t = -r; t <= r; t += 25) {
+      const off = ((t % PITCH) + PITCH) % PITCH;
+      if (off < 16 || off > PITCH - 16) continue; // keep junctions clear
+      kit.box(1.1, h, 1.1, '#5a5753', { x: t, y: h / 2, z: s * r }, 'metal');
+      kit.box(1.1, h, 1.1, '#5a5753', { x: s * r, y: h / 2, z: t }, 'metal');
     }
   }
   const train = new THREE.Group();
@@ -649,29 +662,6 @@ function buildMetro(scene, kit) {
       cars.forEach((c, i) => { const [x, z, ry] = at(s0 - i * 17); c.position.set(x, h + 0.7, z); c.rotation.y = ry; });
     },
   };
-}
-
-// The wider metropolis on the horizon: low-detail towers beyond the river.
-function buildSkyline(scene) {
-  const R = rng('skyline');
-  const n = 260;
-  const c = cv(64, 128), g = c.getContext('2d');
-  g.fillStyle = '#7f8b96'; g.fillRect(0, 0, 64, 128);
-  const ce = cv(64, 128), e = ce.getContext('2d'); e.fillStyle = '#000'; e.fillRect(0, 0, 64, 128);
-  for (let y = 4; y < 128; y += 8) for (let x = 4; x < 64; x += 8) { g.fillStyle = '#4b5865'; g.fillRect(x, y, 5, 5); if (Math.random() < 0.45) { e.fillStyle = '#ffd9a0'; e.fillRect(x, y, 5, 5); } }
-  const t = tex(c, 1, 1), te = tex(ce, 1, 1);
-  const m = new THREE.MeshStandardMaterial({ map: t, emissiveMap: te, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.6, metalness: 0.2 });
-  const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const im = new THREE.InstancedMesh(box, m, n);
-  const mx = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
-  for (let i = 0; i < n; i++) {
-    const ang = R() * Math.PI * 2, d = 520 + R() * 520;
-    const w = 20 + R() * 35, hh = 25 + Math.pow(R(), 2) * 190;
-    im.setMatrixAt(i, mx.compose(p.set(Math.cos(ang) * d, 0, Math.sin(ang) * d), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), R() * 3), s.set(w, hh, w * (0.6 + R() * 0.6))));
-    col.setHSL(0.58, 0.08, 0.55 + R() * 0.3); im.setColorAt(i, col);
-  }
-  scene.add(im);
-  return m;
 }
 
 function buildBillboards(scene, kit) {
@@ -700,50 +690,59 @@ export function setBillboard(face, data, color) {
   face.material.needsUpdate = true;
 }
 
-// ---------- Open plots: branded construction hoardings ----------
-// Visible vacancies make the city's growth tangible: you can see exactly where you could build.
-// The counts printed on them are real; there is no fake scarcity.
-let HOARD = null;
-function hoardMats() {
-  if (HOARD) return HOARD;
-  HOARD = {
-    std: new THREE.MeshStandardMaterial({ map: hoardingTexture(false), roughness: 0.8 }),
-    prime: new THREE.MeshStandardMaterial({ map: hoardingTexture(true), roughness: 0.8 }),
-    dirt: new THREE.MeshStandardMaterial({ color: 0x8a7b66, roughness: 1 }),
-    lattice: new THREE.MeshStandardMaterial({ map: latticeTexture(), alphaTest: 0.5, side: THREE.DoubleSide }),
-    lattice2: new THREE.MeshStandardMaterial({ map: latticeTexture(), alphaTest: 0.5, side: THREE.DoubleSide }),
-  };
-  HOARD.lattice2.map.repeat.set(20, 1);
-  return HOARD;
+// ---------- Open plots ----------
+// Every open plot is a tidy lawn with a painted boundary and big "AVAILABLE" lettering that reads
+// from the air, corner posts lit green (free) or gold (prime), and a real-estate board facing the
+// street. The wireframe "your HQ here" hologram only appears when you are close, so the skyline
+// stays clean from a distance.
+const PLOT_ASSETS = {};
+function paintTexture(prime) {
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  const col = prime ? 'rgba(255,214,102,0.95)' : 'rgba(255,255,255,0.92)';
+  g.strokeStyle = col; g.lineWidth = 7; g.setLineDash([26, 16]); g.strokeRect(14, 14, S - 28, S - 28); g.setLineDash([]);
+  g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '800 86px "Space Grotesk", Inter, sans-serif'; g.fillText('AVAILABLE', S / 2, S / 2 - 40);
+  g.font = '700 48px Inter, sans-serif'; g.fillText(prime ? 'PRIME PLOT' : 'FREE PLOT', S / 2, S / 2 + 42);
+  g.font = '600 30px Inter, sans-serif'; g.fillText('36 × 36 m', S / 2, S / 2 + 98);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
-// Standard open plots are kept as tidy lawns with a hologram of the HQ that could stand there.
-// A well-kept empty lot reads as "a city with room to grow"; rows of hoardings read as a building site.
+function boardTexture(prime, near) {
+  const W = 512, H = 320, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+  g.fillStyle = prime ? '#c99a1e' : '#0e7a52'; g.fillRect(0, 0, W, 96);
+  g.fillStyle = '#ffffff'; g.font = '800 58px "Space Grotesk", Inter, sans-serif'; g.textBaseline = 'middle'; g.fillText('AVAILABLE', 26, 50);
+  g.font = '700 24px Inter, sans-serif'; g.textAlign = 'right'; g.fillText(prime ? 'PRIME' : 'FREE', W - 24, 50); g.textAlign = 'left';
+  g.fillStyle = '#111111'; g.font = '700 34px Inter, sans-serif'; g.fillText(prime ? 'Prime plot for your HQ' : 'Free plot for your HQ', 26, 136);
+  g.fillStyle = '#4b5563'; g.font = '500 26px Inter, sans-serif'; g.fillText('36 × 36 m · floors 1 and 2 free', 26, 180);
+  if (near) { g.fillStyle = '#111111'; g.font = '700 26px Inter, sans-serif'; g.fillText(`Next to ${near} HQ`, 26, 222); }
+  g.fillStyle = '#111111'; g.fillRect(0, H - 58, W, 58);
+  g.fillStyle = '#b8f5d0'; g.font = '700 26px Inter, sans-serif'; g.fillText('Walk up and press E to claim', 26, H - 29);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+function plotAssets(prime, near) {
+  const key = (prime ? 'p' : 's') + (near || '');
+  if (PLOT_ASSETS[key]) return PLOT_ASSETS[key];
+  const base = PLOT_ASSETS[prime ? 'paint-p' : 'paint-s'] ||= new THREE.MeshBasicMaterial({ map: paintTexture(prime), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const anchor = near && ANCHORS.find((a) => a.id === near);
+  return (PLOT_ASSETS[key] = { paint: base, board: new THREE.MeshStandardMaterial({ map: boardTexture(prime, anchor && anchor.name), roughness: 0.6, emissive: 0xffffff, emissiveMap: null, emissiveIntensity: 0 }) });
+}
 let HOLO = null;
 function holoAssets() {
   if (HOLO) return HOLO;
   const F = CITY.FOOT, H = CITY.GROUND_H + CITY.FLOOR_H * 2;
-  const edges = [];
   const box = new THREE.BoxGeometry(F, H, F).translate(0, H / 2, 0);
-  edges.push(new THREE.EdgesGeometry(box));
   const lines = [];
   for (const y of [CITY.GROUND_H, CITY.GROUND_H + CITY.FLOOR_H]) for (const [ax, az, bx, bz] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) lines.push(ax * F / 2, y, az * F / 2, bx * F / 2, y, bz * F / 2);
-  for (let x = -F / 2 + 3.5; x < F / 2; x += 3.5) for (const z of [-F / 2, F / 2]) lines.push(x, 0, z, x, H, z);
-  for (let z = -F / 2 + 3.5; z < F / 2; z += 3.5) for (const x of [-F / 2, F / 2]) lines.push(x, 0, z, x, H, z);
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
-  const c = document.createElement('canvas'); c.width = 1024; c.height = 256; const g = c.getContext('2d');
-  g.fillStyle = 'rgba(120,255,220,0.95)'; g.font = '700 96px "Space Grotesk", Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('YOUR HQ HERE', 512, 96); g.font = '500 54px Inter, sans-serif'; g.fillStyle = 'rgba(200,255,240,0.9)'; g.fillText('Free plot · floors 1-2 free', 512, 190);
-  const tt = new THREE.CanvasTexture(c); tt.colorSpace = THREE.SRGBColorSpace;
   const add = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: true };
   HOLO = {
-    H, edge: edges[0], lines: lg, box,
-    lineM: new THREE.LineBasicMaterial({ color: 0x55ffd0, opacity: 0.4, ...add }),
-    faceM: new THREE.MeshBasicMaterial({ color: 0x2bd9a8, opacity: 0.035, side: THREE.DoubleSide, ...add }),
+    H, edge: new THREE.EdgesGeometry(box), lines: lg, box,
+    lineM: new THREE.LineBasicMaterial({ color: 0x55ffd0, opacity: 0.45, ...add }),
+    faceM: new THREE.MeshBasicMaterial({ color: 0x2bd9a8, opacity: 0.04, side: THREE.DoubleSide, ...add }),
     bandM: new THREE.MeshBasicMaterial({ color: 0x7dffe0, opacity: 0.35, side: THREE.DoubleSide, ...add }),
-    textM: new THREE.MeshBasicMaterial({ map: tt, ...add }),
     band: new THREE.EdgesGeometry(new THREE.BoxGeometry(F + 0.3, 0.25, F + 0.3)),
     lawn: new THREE.MeshStandardMaterial({ map: lawnTexture(), roughness: 0.95 }),
-    pad: new THREE.MeshStandardMaterial({ color: 0xc9c3b6, roughness: 0.9 }),
+    ringM: { s: new THREE.MeshBasicMaterial({ color: 0xb8f5d0, transparent: true, opacity: 0.85, side: THREE.DoubleSide }), p: new THREE.MeshBasicMaterial({ color: 0xf2d57e, transparent: true, opacity: 0.85, side: THREE.DoubleSide }) },
   };
   return HOLO;
 }
@@ -753,88 +752,40 @@ function lawnTexture() {
   for (let i = 0; i < 5000; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '30,60,20' : '140,180,90'},${Math.random() * 0.25})`; g.fillRect(Math.random() * 256, Math.random() * 256, 1, 2); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4); return t;
 }
-function makeOpenLot(plot) {
+
+export function makePlotMarker(plot) {
   const A = holoAssets();
+  const prime = plot.tier === 'prime';
+  const P = plotAssets(prime, plot.near);
   const grp = new THREE.Group(); grp.position.set(plot.x, KERB, plot.z);
   const inner = new THREE.Group(); inner.rotation.y = plot.facing > 0 ? 0 : Math.PI; grp.add(inner);
   const S = CITY.PLOT - 4, h = S / 2;
   const lawn = new THREE.Mesh(new THREE.PlaneGeometry(S, S).rotateX(-Math.PI / 2), A.lawn); lawn.position.y = 0.04; lawn.receiveShadow = true; inner.add(lawn);
-  const pad = new THREE.Mesh(new THREE.PlaneGeometry(CITY.FOOT, CITY.FOOT).rotateX(-Math.PI / 2), A.pad); pad.position.y = 0.06; pad.receiveShadow = true; inner.add(pad);
+  const paint = new THREE.Mesh(new THREE.PlaneGeometry(S - 1, S - 1).rotateX(-Math.PI / 2), P.paint); paint.position.y = 0.07; inner.add(paint);
   const k = new Kit();
-  // low clipped hedge on three sides, a paved path in from the pavement
-  for (const [w, d, x, z] of [[S, 0.9, 0, -h + 0.45], [0.9, S, -h + 0.45, 0], [0.9, S, h - 0.45, 0], [S / 2 - 3, 0.9, -(S / 4 + 1.5), h - 0.45], [S / 2 - 3, 0.9, S / 4 + 1.5, h - 0.45]]) k.box(w, 0.8, d, '#3f6b33', { x, y: 0.4, z }, 'leaf');
-  k.box(4, 0.06, h - CITY.FOOT / 2 + 0.5, '#d9d3c7', { x: 0, y: 0.07, z: h - (h - CITY.FOOT / 2) / 2 });
-  // stone monument sign at the path
-  k.box(3.6, 1.4, 0.6, '#3b3e44', { x: 4.2, y: 0.7, z: h - 1.4 }, 'metal');
-  k.box(3.7, 0.08, 0.7, '#55ffd0', { x: 4.2, y: 1.42, z: h - 1.4 }, 'glow');
-  // ground lights along the pad
-  for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) k.box(0.18, 0.12, 0.18, '#bff7e8', { x: sx * (CITY.FOOT / 2 + 0.6), y: 0.1, z: -CITY.FOOT / 2 + 3 + i * 7.5 }, 'glow');
+  // corner posts with lit caps
+  const cap = prime ? '#ffd666' : '#7dffc4';
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    k.box(0.35, 1.1, 0.35, '#2d3135', { x: sx * (h - 0.4), y: 0.55, z: sz * (h - 0.4) }, 'metal');
+    k.box(0.4, 0.18, 0.4, cap, { x: sx * (h - 0.4), y: 1.19, z: sz * (h - 0.4) }, 'glow');
+  }
+  // the board, on two posts at the street edge
+  const bx = h - 4.6, bz = h - 1.2;
+  for (const o of [-1.75, 1.75]) k.box(0.14, 3.6, 0.14, '#2d3135', { x: bx + o, y: 1.8, z: bz - 0.06 }, 'metal');
+  k.box(3.8, 2.45, 0.08, '#1d1f22', { x: bx, y: 2.45, z: bz - 0.06 }, 'metal');
   inner.add(k.build({ shadow: false }));
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.05), new THREE.MeshBasicMaterial({ map: labelTexture('Claim this plot · free', '#0b5d45', '#fff', 512, 160, 52) }));
-  sign.position.set(4.2, 0.72, h - 1.09); inner.add(sign);
-  // hologram of the HQ you could build here
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2.25), P.board); board.position.set(bx, 2.45, bz); inner.add(board);
+  // hologram of the HQ you could build here (shown only close up)
   const holo = new THREE.Group();
   holo.add(new THREE.LineSegments(A.edge, A.lineM), new THREE.LineSegments(A.lines, A.lineM), new THREE.Mesh(A.box, A.faceM));
   const band = new THREE.LineSegments(A.band, A.bandM); holo.add(band);
-  const txt = new THREE.Mesh(new THREE.PlaneGeometry(14, 3.5), A.textM); txt.position.set(0, A.H * 0.55, CITY.FOOT / 2 + 0.2); holo.add(txt);
-  inner.add(holo); grp.userData.holo = holo;
-  const ring = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.0, 32), new THREE.MeshBasicMaterial({ color: 0xb8f5d0, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+  holo.visible = false; inner.add(holo);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.0, 32), prime ? A.ringM.p : A.ringM.s);
   ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.09, h - 3); inner.add(ring);
-  grp.userData.ring = ring; grp.userData.band = band; grp.userData.holoH = A.H;
+  grp.userData = { holo, band, ring, holoH: A.H };
   const pick = { type: 'plot', id: plot.id };
-  [lawn, pad, sign].forEach((o) => { o.userData.pick = pick; pickables.push(o); });
+  [lawn, paint, board].forEach((o) => { o.userData.pick = pick; pickables.push(o); });
   const f = plot.facing, X = plot.x, Z = plot.z;
-  grp.userData.colliders = [{ x: X + 4.2 * f, z: Z + f * (h - 1.4), hw: 1.9, hd: 0.4 }];
-  return grp;
-}
-
-export function makePlotMarker(plot) {
-  if (plot.tier !== 'prime') return makeOpenLot(plot);
-  const M = hoardMats();
-  const grp = new THREE.Group(); grp.position.set(plot.x, KERB, plot.z);
-  const inner = new THREE.Group(); inner.rotation.y = plot.facing > 0 ? 0 : Math.PI; grp.add(inner);
-  const prime = plot.tier === 'prime';
-  const S = CITY.PLOT - 4, h = S / 2, FH = 2.8, gate = 9;
-  const dirt = new THREE.Mesh(new THREE.PlaneGeometry(S, S).rotateX(-Math.PI / 2), M.dirt); dirt.position.y = 0.03; dirt.receiveShadow = true; inner.add(dirt);
-  const hm = prime ? M.prime : M.std;
-  const panel = (w, x, z, ry) => {
-    const g = new THREE.BoxGeometry(w, FH, 0.15);
-    const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setX(k, uv.getX(k) * (w / 14));
-    const p = new THREE.Mesh(g, hm); p.position.set(x, FH / 2, z); p.rotation.y = ry; p.castShadow = true; inner.add(p); return p;
-  };
-  const parts = [panel(S, 0, -h, Math.PI), panel(S, -h, 0, -Math.PI / 2), panel(S, h, 0, Math.PI / 2), panel((S - gate) / 2, -(gate / 2 + (S - gate) / 4), h, 0), panel((S - gate) / 2, gate / 2 + (S - gate) / 4, h, 0)];
-  // site board at the gate
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 2.6), new THREE.MeshBasicMaterial({ map: labelTexture(prime ? 'Prime plot' : 'Claim this plot', prime ? '#c9a227' : '#0b5d45', '#fff', 512, 96, 44) }));
-  board.position.set(-gate / 2 - 4, 4.2, h + 0.3); inner.add(board);
-  const k = new Kit();
-  for (const x of [-gate / 2 - 6.5, -gate / 2 - 1.5]) k.box(0.15, 5.4, 0.15, '#2d3135', { x, y: 2.7, z: h + 0.2 }, 'metal');
-  // site cabin and materials
-  k.box(6, 2.6, 2.4, '#e9e4d8', { x: -h + 4, y: 1.3, z: -h + 2.5 }); k.box(6.2, 0.15, 2.6, '#9aa0a6', { x: -h + 4, y: 2.67, z: -h + 2.5 }, 'metal');
-  k.box(3, 0.8, 1.2, '#8a5a3b', { x: h - 4, y: 0.4, z: -h + 3 });
-  k.box(1.2, 1.2, 1.2, '#b9b2a4', { x: h - 3, y: 0.6, z: -h + 6 });
-  for (let c = 0; c < 4; c++) k.add(new THREE.ConeGeometry(0.2, 0.7, 8), '#f06a1f', 'matte', { x: -gate / 2 + 1 + c * (gate - 2) / 3, y: 0.35, z: h + 1.2 });
-  if (prime && (plot.id.charCodeAt(1) + plot.id.charCodeAt(2) + plot.id.charCodeAt(3)) % 3 === 0) {
-    // tower crane on some prime plots: the universal sign that the city is growing
-    const mast = new THREE.Mesh(new THREE.BoxGeometry(1.6, 34, 1.6), M.lattice); mast.position.set(h - 4, 17, -h + 4);
-    M.lattice.map.repeat.set(1, 20); inner.add(mast);
-    const jib = new THREE.Mesh(new THREE.BoxGeometry(24, 1.4, 1.4), M.lattice2); jib.position.set(h - 4 - 8, 34.5, -h + 4); inner.add(jib);
-    k.box(2.2, 2, 2, '#f2b705', { x: h - 4, y: 33, z: -h + 4.2 });
-    k.box(4, 1.6, 2, '#6b6b6b', { x: h - 1, y: 34.5, z: -h + 4 });
-    k.cyl(0.03, 0.03, 14, 4, '#222', { x: h - 4 - 14, y: 27.5, z: -h + 4 });
-    k.box(1.6, 1, 1.6, '#8a5a3b', { x: h - 4 - 14, y: 20, z: -h + 4 });
-  }
-  inner.add(k.build());
-  // A soft pulsing ring at the gate shows where to walk in.
-  const ring = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.0, 32), new THREE.MeshBasicMaterial({ color: prime ? 0xf2d57e : 0xb8f5d0, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
-  ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.06, h - 3); inner.add(ring);
-  grp.userData.ring = ring;
-  const pick = { type: 'plot', id: plot.id };
-  [dirt, board, ...parts].forEach((o) => { o.userData.pick = pick; pickables.push(o); });
-  // colliders: back and side fences plus the two front panels (the gate stays open)
-  const f = plot.facing, X = plot.x, Z = plot.z;
-  grp.userData.colliders = [
-    { x: X, z: Z - f * h, hw: h, hd: 0.4 }, { x: X - h, z: Z, hw: 0.4, hd: h }, { x: X + h, z: Z, hw: 0.4, hd: h },
-    { x: X - (gate / 2 + (S - gate) / 4), z: Z + f * h, hw: (S - gate) / 4, hd: 0.4 }, { x: X + (gate / 2 + (S - gate) / 4), z: Z + f * h, hw: (S - gate) / 4, hd: 0.4 },
-  ];
+  grp.userData.colliders = [{ x: X + bx * f, z: Z + f * bz, hw: 1.9, hd: 0.3 }];
   return grp;
 }

@@ -3,7 +3,7 @@
 import * as E from '../../../shared/engine.js';
 import { seedDemo } from '../../../shared/seed.js';
 
-const KEY = 'bc.db.v3', UKEY = 'bc.uid.v3'; // v3: City Deals, coin drops, passport (a fresh demo city)
+const KEY = 'bc.db.v4', UKEY = 'bc.uid.v4'; // v4: the Manhattan ring, anchor HQs, 112 plots, rooftop billboards (a fresh demo city)
 
 function load() {
   try {
