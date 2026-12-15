@@ -87,6 +87,9 @@ let nearest = null;
 const logoCache = new Map();
 
 const app = {
+  // In the Claude artifact viewer, files are saved through its downloads capability (see showPhoto).
+  inViewer: !!(window.claude && typeof window.claude.use === 'function'),
+  downloads: null,
   api, me: null, city: { plots: {}, buildings: [], billboards: {}, counts: { total: 0, available: 0, taken: 0, founders: 0 } },
   refFromUrl: '', viaFromUrl: '',
   myBuildings: () => (app.me ? app.city.buildings.filter((b) => b.ownerId === app.me.user.id) : []),
@@ -1025,6 +1028,7 @@ function route() {
   }
 }
 addEventListener('hashchange', route);
+if (app.inViewer) window.claude.use('downloads').then((d) => { app.downloads = d; }).catch(() => {});
 
 // ---------- Intro ----------
 function intro() {

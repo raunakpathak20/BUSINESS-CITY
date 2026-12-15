@@ -845,19 +845,37 @@ export function showControls(app, mode = 'walk', touch = false) {
 }
 
 // ---------- Photo mode ----------
+// Inside the Claude artifact viewer a plain download link does nothing, so saving goes through
+// the viewer's downloads capability (app.downloads, resolved at start-up), and spot links are left
+// out because the viewer's address is not one a friend can open. In a normal browser: plain link.
 export function showPhoto(app, canvas, link, place) {
   const url = canvas.toDataURL('image/jpeg', 0.92);
   const file = `business-city-${place.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.jpg`;
+  const viewer = !!app.inViewer;
+  const canSave = !viewer || !!app.downloads;
   openPanel('Your photo', `
     <img class="photoPrev" src="${url}" alt="Photo of ${h(place)}">
-    <p class="muted">${h(place)}. Save it or share it. The link takes a friend to this exact spot.</p>
+    <p class="muted">${h(place)}. ${viewer ? 'Save it to keep or post it. Links to a spot work on the live site.' : 'Save it or share it. The link takes a friend to this exact spot.'}</p>
     <div class="row">
-      <a class="btn primary" id="phSave" href="${url}" download="${h(file)}">Save photo</a>
+      ${!canSave ? '' : viewer ? '<button class="btn primary" id="phSave">Save photo</button>' : `<a class="btn primary" id="phSave" href="${url}" download="${h(file)}">Save photo</a>`}
       <button class="btn" id="phShare" hidden>Share</button>
-      <button class="btn" id="phLink">Copy link to this spot</button>
+      ${viewer ? '' : '<button class="btn" id="phLink">Copy link to this spot</button>'}
     </div>`, (root) => {
-    $('#phLink', root).onclick = async () => toast((await copy(link)) ? 'Link copied. Anyone who opens it lands right here.' : 'Copy this link: ' + link, '', 6000);
+    const lk = $('#phLink', root);
+    if (lk) lk.onclick = async () => toast((await copy(link)) ? 'Link copied. Anyone who opens it lands right here.' : 'Copy this link: ' + link, '', 6000);
+    const sv = $('#phSave', root);
+    if (viewer && sv) sv.onclick = () => canvas.toBlob(async (blob) => {
+      if (!blob) return;
+      try { await app.downloads.save({ filename: file, data: blob }); toast('Photo saved.'); }
+      catch (e) {
+        const c = e && e.code;
+        if (c === 'declined') return;
+        if (c === 'rate_limited') toast('One moment, then try again.');
+        else { sv.hidden = true; toast(c === 'host_unavailable' ? 'This app cannot save files. Open the city in a browser to save photos.' : 'Saving is not available here.'); }
+      }
+    }, 'image/jpeg', 0.92);
     const sb = $('#phShare', root);
+    if (viewer) return;
     canvas.toBlob((blob) => {
       if (!blob || !navigator.canShare) return;
       const f = new File([blob], file, { type: 'image/jpeg' });

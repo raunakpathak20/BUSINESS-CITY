@@ -11,7 +11,7 @@ npm run build        # esbuild: public/ (live app) + dist/demo.html (single-file
 SEED_DEMO=1 npm start  # http://localhost:8080, fictional sample startups, mock payments
 ```
 
-`dist/demo.html` runs the whole city with no server. It keeps its data in `localStorage` (key `bc.db.v4`). The build output (`public/`, `dist/`) is git-ignored, so always rebuild before you test.
+`dist/demo.html` runs the whole city with no server. It keeps its data in `localStorage` (key `bc.db.v4`). The same file is published as a Claude artifact. Inside that viewer a plain download link does nothing, so files are saved through the viewer's `downloads` capability (`app.inViewer` and `app.downloads` in `main.js`, used by `showPhoto`). The build output (`public/`, `dist/`) is git-ignored, so always rebuild before you test.
 
 ## How it fits together
 
