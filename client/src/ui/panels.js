@@ -1,7 +1,7 @@
 // Every panel and dialog in the city. Each one is planned around one job for one person
 // (see docs/FEATURE_PLAYBOOK.md); comments name the behavioural principle a choice relies on.
-import { DISTRICTS, SKUS, TEMPLATES, ROOFS, STATUSES, CATEGORIES, FACADES, WINDOWS, GROUNDS, SCREENS, SIGNS, templateById, MAX_FLOORS, FREE_FLOORS, LIMITS, MARKETPLACE_FEE_PCT, plotById, REFERRALS_FOR_BONUS_FLOOR, ANCHORS, generatePlots, CITY } from '../../../shared/config.js';
-import { wordmarkCanvas } from '../world/anchors.js';
+import { DISTRICTS, SKUS, TEMPLATES, ROOFS, STATUSES, CATEGORIES, FACADES, WINDOWS, GROUNDS, SCREENS, SIGNS, templateById, MAX_FLOORS, FREE_FLOORS, LIMITS, MARKETPLACE_FEE_PCT, plotById, REFERRALS_FOR_BONUS_FLOOR, SQUARES, CITY_HQ, CITY } from '../../../shared/config.js';
+import { wordmarkCanvas } from '../world/cityhq.js';
 import { $, $$, h, inr, inrShort, ago, stars, openPanel, closePanel, modal, toast, bars, readImage, copy } from './dom.js';
 
 const statusChip = (s) => s && s !== 'open' && STATUSES[s] ? `<span class="chip" style="--c:${STATUSES[s].color}">${h(STATUSES[s].label)}</span>` : '';
@@ -50,18 +50,18 @@ export function showPlot(app, plotId) {
   const d = DISTRICTS[p.district];
   const hasFree = app.me && app.myBuildings().some((b) => app.city.plots[b.plotId]?.kind === 'free');
   const sku = p.tier === 'prime' ? SKUS.plotPrime : SKUS.plotStd;
-  const anchor = p.near && ANCHORS.find((a) => a.id === p.near);
+  const square = p.near && SQUARES.find((a) => a.id === p.near);
   // Zero-price effect (Shampanier, Mazar and Ariely 2007): "Free" is shown as the headline offer.
   openPanel(p.tier === 'prime' ? 'Premium plot' : 'Available plot', `
     <div class="hero" style="--c:${d.color}"><b>${h(d.name)}</b><span>${h(d.blurb)}</span></div>
-    ${anchor ? `<div class="nearAnchor"><img alt="" src="${wordmarkUrl(anchor)}"><span>Next door to <b>${h(anchor.name)} HQ</b>. Its visitors walk past this plot.</span></div>` : ''}
+    ${square ? `<div class="nearSquare" style="--t:${h(square.tree)}"><i></i><span>Faces <b>${h(square.name)}</b>, a garden square with a fountain, benches and shade. People stop here.</span></div>` : ''}
     <ul class="facts">
       <li><span>Plot</span><b>${h(p.id.toUpperCase())} · ${CITY.PLOT} m × ${CITY.PLOT} m</b></li>
-      <li><span>Location</span><b>${[p.tier === 'prime' ? (anchor ? 'Faces an anchor HQ (high footfall)' : 'Faces Founders Square (highest footfall)') : 'District street', anchor ? `beside ${h(anchor.name)} HQ` : ''].filter(Boolean).join(', ')}</b></li>
+      <li><span>Location</span><b>${[p.tier === 'prime' ? (square ? `Faces ${h(square.name)} (high footfall)` : 'Faces Founders Square and Business City HQ (highest footfall)') : 'District street'].join(', ')}</b></li>
       <li><span>Includes</span><b>Your HQ, ${FREE_FLOORS} free floors, a lobby board and a showroom</b></li>
     </ul>
     ${!hasFree && p.tier !== 'prime' ? `<div class="offer"><div><b class="big">Free</b><span>Your first plot. One per founder.</span></div><button class="btn primary" id="claim">Claim this plot</button></div>` : ''}
-    ${!hasFree && p.tier === 'prime' ? `<p class="muted">Your free plot can be any standard plot. Premium plots, facing Founders Square or an anchor HQ, are paid.</p>` : ''}
+    ${!hasFree && p.tier === 'prime' ? `<p class="muted">Your free plot can be any standard plot. Premium plots, facing Founders Square or a garden square, are paid.</p>` : ''}
     <div class="offer"><div><b class="big">${inr(sku.price)}</b><span>${h(sku.label)} · ${h(sku.note)}</span></div><button class="btn ${hasFree || p.tier === 'prime' ? 'primary' : ''}" id="buy">Get this plot</button></div>
     <p class="fine">${app.city.counts.available} of ${app.city.counts.total} plots are still open.</p>`, (root) => {
     $('#claim', root)?.addEventListener('click', async () => {
@@ -77,44 +77,33 @@ export function showPlot(app, plotId) {
   });
 }
 
-// ---------- Anchor companies (HQ Row) ----------
-const wmCache = new Map();
-export function wordmarkUrl(a, dark = true) {
-  const k = a.id + dark;
-  if (!wmCache.has(k)) wmCache.set(k, wordmarkCanvas(a, 640, 120, dark).toDataURL());
-  return wmCache.get(k);
+// ---------- Business City HQ ----------
+let wmUrl = '';
+export function wordmarkUrl() {
+  if (!wmUrl) wmUrl = wordmarkCanvas(640, 110, { dark: true }).toDataURL();
+  return wmUrl;
 }
-export function showAnchor(app, id) {
-  const a = ANCHORS.find((x) => x.id === id); if (!a) return;
-  const near = generatePlots().filter((p) => p.near === id);
-  const open = near.filter((p) => !app.city.plots[p.id]);
-  openPanel(`${a.name} HQ`, `
-    <img class="wordmark" alt="${h(a.name)}" src="${wordmarkUrl(a)}">
-    <p class="tag">${h(a.tagline)}</p>
-    <div class="chips"><span class="chip" style="--c:#111">Anchor company</span><span class="chip" style="--c:${DISTRICTS[a.district].color}">${h(DISTRICTS[a.district].name)}</span><span class="chip" style="--c:#6b7280">Demo tenant</span></div>
-    <h4>Inside the tower</h4>
-    <ul class="svc">${a.services.map((s) => `<li><b>${h(s.name)}</b><span>Floor ${s.floor}</span><p>${h(s.desc)}</p></li>`).join('')}</ul>
-    <div class="row"><button class="btn primary" id="aEnter">Walk in</button><button class="btn" id="aDoor">Go to the door</button></div>
-    <h4>Plots next door</h4>
-    ${open.length ? `<p class="muted">${open.length} of ${near.length} plots facing ${h(a.name)} are open. Startups here get the anchor's foot traffic.</p>
-      <div class="plotPicks">${open.slice(0, 8).map((p) => `<button class="pp ${p.tier}" data-p="${p.id}"><b>${h(p.id.toUpperCase())}</b><span>${p.tier === 'prime' ? 'Premium' : 'Standard'}</span></button>`).join('')}</div>`
-      : '<p class="muted">Every plot next to this HQ is taken. Try another anchor.</p>'}
-    <p class="fine">The anchor companies in this demo are fictional. A real company can take an anchor block with a custom tower and its services inside: see the Pitch desk.</p>`, (root) => {
-    $('#aEnter', root).addEventListener('click', () => app.goAnchor(id, true));
-    $('#aDoor', root).addEventListener('click', () => app.goAnchor(id, false));
-    $$('[data-p]', root).forEach((b) => b.addEventListener('click', () => app.goPlot(b.dataset.p)));
-  });
-}
-export function showService(app, b, pid) {
-  const p = b.products.find((x) => x.id === pid); if (!p) return;
-  const a = ANCHORS.find((x) => x.id === b.anchor);
-  openPanel(p.name, `
-    <div class="chips"><span class="chip" style="--c:#111">${h(b.name)}</span>${p.badge ? `<span class="chip" style="--c:${h(b.accent)}">${h(p.badge)}</span>` : ''}<span class="chip" style="--c:#6b7280">Floor ${p.floor}</span></div>
-    <p class="big">${h(p.name)}</p>
-    <p>${h(p.desc)}</p>
-    <p class="fine">${h(b.name)} is a fictional anchor company in this demo city, so there is no outside link.</p>
-    ${a ? '<button class="btn" id="sMore">About this HQ and the plots next door</button>' : ''}`, (root) => {
-    $('#sMore', root)?.addEventListener('click', () => showAnchor(app, a.id));
+// What is on each floor, and a way to walk in or go straight to a service.
+export function showHQ(app, focus) {
+  const n = app.city.counts || {};
+  openPanel(CITY_HQ.name, `
+    <img class="wordmark" alt="${h(CITY_HQ.name)}" src="${wordmarkUrl()}">
+    <p class="tag">${h(CITY_HQ.tagline)}</p>
+    <div class="chips"><span class="chip" style="--c:#0b5f49">${CITY_HQ.floors.length} floors</span><span class="chip" style="--c:#111">Founders Square</span><span class="chip" style="--c:#6b7280">${n.available ?? 0} plots open</span></div>
+    <div class="row"><button class="btn primary" id="hqEnter">Walk in</button><button class="btn" id="hqDoor">Go to the door</button></div>
+    <div class="hqFloors">${[...CITY_HQ.floors].reverse().map((f) => `
+      <section class="hqFloor${focus === f.n ? ' on' : ''}">
+        <header><b>${f.n}</b><span><strong>${h(f.name)}</strong><small>${h(f.blurb || '')}</small></span><button class="btn ghost" data-floor="${f.n}">Go to floor ${f.n}</button></header>
+        <ul class="svc">${f.services.map((s) => `<li><b>${h(s.name)}</b><button class="btn" data-svc="${h(s.panel)}">Open</button><p>${h(s.desc)}</p></li>`).join('')}</ul>
+      </section>`).join('')}
+    </div>
+    <p class="fine">Business City HQ belongs to the city. Every service inside is also in the menu, so you can use it from anywhere.</p>`, (root) => {
+    $('#hqEnter', root).addEventListener('click', () => app.goHQ(true));
+    $('#hqDoor', root).addEventListener('click', () => app.goHQ(false));
+    $$('[data-floor]', root).forEach((b) => b.addEventListener('click', () => {
+      if (app.inside === CITY_HQ.id) { closePanel(); app.openFloor(+b.dataset.floor); } else app.goHQ(true, +b.dataset.floor);
+    }));
+    $$('[data-svc]', root).forEach((b) => b.addEventListener('click', () => app.openService(b.dataset.svc)));
   });
 }
 
@@ -519,6 +508,11 @@ export function showWebsite(app, b) {
 }
 
 export function showElevator(app, b, current, go) {
+  if (b.hq) return openPanel(`Lift · ${CITY_HQ.name}`, `
+    <div class="lift">${[...CITY_HQ.floors].reverse().map((f) => `
+      <button class="liftBtn ${f.n === current ? 'on' : ''}" data-f="${f.n}" ${f.n === current ? 'aria-current="true"' : ''}>
+        <b>${f.n}</b><span>${h(f.name)} · ${h(f.services.map((s) => s.name).join(', '))}</span></button>`).join('')}
+    </div>`, (root) => { $$('[data-f]', root).forEach((x) => x.addEventListener('click', () => go(+x.dataset.f))); });
   const n = b.products.reduce((m, p) => { const f = Math.min(p.floor || 2, b.floors); m[f] = (m[f] || 0) + 1; return m; }, {});
   openPanel(`Elevator · ${b.name}`, `
     <div class="lift">${Array.from({ length: b.floors }, (_, k) => b.floors - k).map((f) => `

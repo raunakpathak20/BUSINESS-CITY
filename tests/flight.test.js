@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Group, Vector3 } from 'three';
-import { ANCHORS, DISTRICTS, WORLD_HALF, areaAt } from '../shared/config.js';
+import { CITY_HQ, DISTRICTS, WORLD_HALF, areaAt } from '../shared/config.js';
 import { seedDemo } from '../shared/seed.js';
 import { publicCity } from '../shared/engine.js';
 import { skylineIndex, landingSite, scenicRoute } from '../client/src/world/flight.js';
 import { JET, createJetPhysics, createRings, ringCourse } from '../client/src/world/jet.js';
 
-const anchors = ANCHORS.map(def => ({ def, id:'anchor:' + def.id }));
+const hq = { def: CITY_HQ, id: CITY_HQ.id };
 const highRise = { x: -143, z: 215, hw: 14, hd: 14, h: 225 };
 const height = skylineIndex([highRise, { ...highRise, h: 116 }]);
 
@@ -21,12 +21,12 @@ test('skyline covers wing clearance, closest camera limits and the tallest overl
 test('the tour visits all eight districts with or without tenants, above the roof line', () => {
   const now = Date.UTC(2026,11,14), buildings = publicCity(seedDemo(now),now).buildings;
   for (const list of [buildings, []]) {
-    const route = scenicRoute(list, anchors, height);
+    const route = scenicRoute(list, hq, height);
     const pos = new Vector3(), state = {};
     assert.deepEqual(new Set(route.stops.map(s => s.district)), new Set(Object.keys(DISTRICTS)));
     for (const [i,stop] of route.stops.entries()) {
       assert.equal(areaAt(stop.x,stop.z).id,stop.district);
-      assert.ok([...list,...anchors].some(b => b.id === stop.bid));
+      assert.ok([...list, hq].some(b => b.id === stop.bid));
       route.jump(i); route.step(0,pos,state);
       assert.equal(route.index,i);
       assert.ok(Math.hypot(pos.x-stop.x,pos.z-stop.z) <= 2);

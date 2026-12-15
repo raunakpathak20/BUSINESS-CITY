@@ -7,7 +7,7 @@ import {
   STATUSES, QUESTS, STREAK_COINS, STREAK_FREEZES_PER_WEEK, FOUNDER_STEPS, LIMITS,
   REFERRALS_FOR_BONUS_FLOOR, INACTIVE_WARN_DAYS, INACTIVE_RELEASE_DAYS, GRAND_OPENING_HOURS,
   BILLBOARD_SPOTS, MARKETPLACE_FEE_PCT, FACADES, WINDOWS, GROUNDS, SCREENS, SIGNS, CATEGORIES,
-  DISTRICT_CATEGORY, SCREEN_AD_SLOTS, templateById, DROPS, PASSPORT, CROWD, RACE, LANDMARKS, ANCHORS,
+  DISTRICT_CATEGORY, SCREEN_AD_SLOTS, templateById, DROPS, PASSPORT, CROWD, RACE, LANDMARKS,
 } from './config.js';
 
 import { productIndex, dailyTrail } from './discovery.js';
@@ -779,15 +779,13 @@ export function collectDrop(db, uid, bid, now) {
 
 // ---------- City Passport ----------
 const STAMP_LABEL = (kind, id) => kind === 'd' ? `${DISTRICTS[id]?.name} stamp` : kind === 'l' ? `${LANDMARKS.find((x) => x.id === id)?.name} stamp`
-  : kind === 'a' ? `${ANCHORS.find((x) => x.id === id)?.name} HQ stamp`
   : kind === 'rings' ? 'Sky Rings stamp' : `${id} HQs visited`;
-function pass(u) { const p = (u.passport ||= { d: [], l: [], hq: [], rings: false, citizen: false }); p.a ||= []; return p; }
+function pass(u) { return (u.passport ||= { d: [], l: [], hq: [], rings: false, citizen: false }); }
 function stamp(db, uid, kind, id, now) {
   const u = db.users[uid]; if (!u) return [];
   const p = pass(u); const out = [];
   if (kind === 'd' && DISTRICTS[id] && !p.d.includes(id)) { p.d.push(id); out.push(STAMP_LABEL('d', id)); }
   if (kind === 'l' && PASSPORT.landmarks.includes(id) && !p.l.includes(id)) { p.l.push(id); out.push(STAMP_LABEL('l', id)); }
-  if (kind === 'a' && ANCHORS.some((x) => x.id === id) && !p.a.includes(id)) { p.a.push(id); out.push(STAMP_LABEL('a', id)); }
   if (kind === 'rings' && !p.rings) { p.rings = true; out.push(STAMP_LABEL('rings')); }
   if (kind === 'hq' && !p.hq.includes(id) && p.hq.length < 500) {
     p.hq.push(id);
@@ -805,10 +803,7 @@ const passportCore = (p) => Object.keys(DISTRICTS).every((d) => p.d.includes(d))
 
 export function stampLandmark(db, uid, id, now) {
   if (!uid || !db.users[uid]) return { stamps: [] };
-  const s = String(id);
-  // Anchor HQs ("HQ Row") are stamped the same way as landmarks: id "anchor:<id>".
-  if (s.startsWith('anchor:')) return { stamps: stamp(db, uid, 'a', s.slice(7), now) };
-  return { stamps: stamp(db, uid, 'l', s, now) };
+  return { stamps: stamp(db, uid, 'l', String(id), now) };
 }
 
 export function passport(db, uid) {
@@ -816,7 +811,6 @@ export function passport(db, uid) {
   const stamps = [
     ...Object.values(DISTRICTS).map((d) => ({ id: 'd:' + d.id, group: 'Districts', label: d.name, color: d.color, done: p.d.includes(d.id) })),
     ...PASSPORT.landmarks.map((l) => ({ id: 'l:' + l, group: 'Landmarks', label: LANDMARKS.find((x) => x.id === l)?.name || l, done: p.l.includes(l) })),
-    ...ANCHORS.map((a) => ({ id: 'a:' + a.id, group: 'HQ Row', label: `${a.name} HQ`, color: a.accent, done: p.a.includes(a.id) })),
     { id: 'rings', group: 'Sky', label: 'Fly the Sky Rings', done: p.rings },
     ...PASSPORT.hqMilestones.map((n, i) => ({ id: 'hq' + n, group: 'HQs', label: `Visit ${n} HQs`, done: p.hq.length >= n, core: i === 0 })),
   ];

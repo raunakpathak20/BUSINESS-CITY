@@ -4,7 +4,7 @@
 
 An open-world 3D city, laid out like Manhattan, where startups and brands build their headquarters. Founders claim a free plot, design their building, fill a showroom with products that link straight to their store, and grow with paid floors, billboards and analytics. Visitors walk, ride, drive or fly a jet through eight districts, walk into realistic interiors, unlock City Deals by visiting, collect daily coin crates, fill a City Passport, race the Sky Rings, browse City Jobs, earn coins on quests, spend them on perks, review HQs and vote in the weekly Pitch Battle. Founders can put up a For Sale board and open a data room at the Auction House.
 
-The city is a 1 km grid with avenues, a ring of towers, Founders Park, a river with two bridges and four anchor HQs (Frontier Labs, Nimbus, Haven AI and Bazaar One; all fictional). The demo opens as an empty city with 144 open plots: 104 standard and 40 premium (premium plots face Founders Square or an anchor HQ), including Harbour Row on the south side. Open plots are lawns painted AVAILABLE, and the map shows them in green and gold. Owners can set their own message on their LED screen and put a billboard with their logo on the roof. The full-screen map (M) shows where you are and what is open. Press P to take a photo with a caption, or copy a link that drops a friend on the same spot.
+The city is a 1 km grid with avenues, a ring of towers, Founders Park, a river with two bridges, four garden squares and, in the middle of Founders Square, **Business City HQ**: the city's own five-floor building with the Welcome Center, a live model of the city, the Deals & Jobs Exchange, the Pitch Hall, the Founders Lounge and a Sky Deck. The demo opens as an empty city with 144 open plots: 104 standard and 40 premium (premium plots face Founders Square or a garden square), including Harbour Row on the south side. Open plots are lawns painted AVAILABLE, and the map shows them in green and gold. Owners can set their own message on their LED screen and put a billboard with their logo on the roof. The full-screen map (M) shows where you are and what is open. Press P to take a photo with a caption, or copy a link that drops a friend on the same spot.
 
 **Working on the code, or handing it to an AI agent? Read [AGENTS.md](AGENTS.md).**
 
@@ -43,7 +43,7 @@ See [visitor research and launch experiments](docs/VISITOR_DISCOVERY.md) and [ar
 | `shared/engine.js` | All rules: plots, buildings, floors, quests, streaks, reviews, perks, Skyline, marketplace, pitch, purchases, inactivity. Used by both browser and server. |
 | `shared/discovery.js` | Search, the public product index and daily routes for visitors. |
 | `shared/seed.js` | Fictional sample startups for staging (`SEED_DEMO=1`, flagged `demo: true`). The offline demo starts with an empty city. |
-| `client/src/world/` | Three.js world. `city.js` roads, junction signals, sidewalks, street furniture, square, landmarks, metro, plot markers · `manhattan.js` outer towers, park, river, bridges · `anchors.js` the four anchor HQs · `audio.js` engine sound · `buildings.js` 11 architectural styles with ground floors, signs, roofs and LED screens · `facades.js` procedural facades (day, night-lit windows, reflective glass) · `screens.js` the city LED ad network · `vehicles.js` cars, taxis, autos, buses, scooters, AI traffic and your own car and scooter · `people.js` pedestrians · `env.js` sky, sun, reflections, bloom · `avatar.js`, `interior.js` (walkable interiors), `jet.js` (jet, Sky Rings), `sky.js` (clouds, birds, blimp, helicopter), `drops.js` (coin crates, deal A-boards), `fx.js`. |
+| `client/src/world/` | Three.js world. `city.js` roads, junction signals, sidewalks, street furniture, square, landmarks, metro, plot markers · `manhattan.js` outer towers, park, river, bridges · `cityhq.js` Business City HQ (outside) · `hqInterior.js` its five floors inside · `squares.js` the garden squares · `audio.js` engine sound · `buildings.js` 11 architectural styles with ground floors, signs, roofs and LED screens · `facades.js` procedural facades (day, night-lit windows, reflective glass) · `screens.js` the city LED ad network · `vehicles.js` cars, taxis, autos, buses, scooters, AI traffic and your own car and scooter · `people.js` pedestrians · `env.js` sky, sun, reflections, bloom · `avatar.js`, `interior.js` (walkable interiors), `jet.js` (jet, Sky Rings), `sky.js` (clouds, birds, blimp, helicopter), `drops.js` (coin crates, deal A-boards), `fx.js`. |
 | `client/src/ui/` | Panels and dialogs (`panels.js`), discovery and saved products (`discovery.js`), interactive skyline labels (`pins.js`), the city map and minimap (`map.js`). |
 | `client/src/api/` | `local.js` (in-browser demo) and `remote.js` (live server) with the same interface. |
 | `server/index.js` | Express API, sessions, Razorpay payments and webhook, DNS verification, admin moderation, WebSocket presence. |
@@ -52,6 +52,7 @@ See [visitor research and launch experiments](docs/VISITOR_DISCOVERY.md) and [ar
 | `docs/RESEARCH.md` | **The psychology used, with sources.** |
 | `docs/FEATURE_PLAYBOOK.md` | Every feature planned: job, mechanics, psychology, abuse protection, metric. |
 | `docs/YOUR_TASKS.md` | **What only you can do** (legal, payments, hosting, launch). |
+| `docs/GO_LIVE.md` | **Going live, step by step**: who does what, in order, from company and payments to the staged launch. |
 | `docs/DEPLOY.md` | Production setup. |
 | `docs/schema.sql` | Postgres schema for scaling. |
 
@@ -64,8 +65,8 @@ Press **H** or **?** outdoors to see the controls and settings.
 | **V**, or **1 / 2 / 3 / 4** | Walking, scooter, car or **jet** (vehicles stay parked where you leave them) |
 | **Space** | Hard brake. In the jet: climb |
 | Jet | W/S speed, A/D turn, **Space** climb, **Shift** or **C** dive. "Sky tour" flies you round the top HQs. Fly through START to race the Sky Rings |
-| **E** / Enter | Enter an HQ or anchor, use a landmark (Passport stamp), view a plot. Inside: use what is in front of you |
-| **M** | The city map: where you are, open plots, anchors, HQs. Click a place to go there |
+| **E** / Enter | Enter an HQ or Business City HQ, use a landmark (Passport stamp), view a plot. Inside: use what is in front of you |
+| **M** | The city map: where you are, open plots, Business City HQ, squares, HQs. Click a place to go there |
 | **P** | Take a photo, save or share it, or copy a link to this spot |
 | **N** | Day or night |
 | **/** | Search businesses and products |

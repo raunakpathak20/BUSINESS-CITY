@@ -37,10 +37,11 @@ The software is built. These steps need your identity, your money, your signatur
 - [ ] A **sponsor and prize** for the first Pitch Battle.
 - [ ] A **brand designer** for the final logo and identity (the current look is a clean placeholder system).
 
-## 5b. Anchor companies (the big HQs)
-- [ ] The four anchors (Frontier Labs, Nimbus, Haven AI, Bazaar One) are **fictional on purpose**. Using Google, OpenAI, Anthropic or any real company's name or logo without permission could be trademark infringement or a false claim of endorsement.
-- [ ] To use a real company: get **written permission** (a simple brand-use or partnership agreement that covers the name, logo and the services you list). Then change its entry in `ANCHORS` in `shared/config.js`. The tower, lobby, map and plot labels update by themselves.
-- [ ] Decide whether plots next to an anchor should cost more. The code already flags them (`near` in `generatePlots`), so adding a premium is a small change in `shared/engine.js`.
+## 5b. Business City HQ and real companies
+- [ ] The city ships with **no company names at all**: only Business City's own HQ in the centre. Using Google, OpenAI, Anthropic or any real company's name or logo without permission could be trademark infringement or a false claim of endorsement.
+- [ ] A real company can join like any startup (claim a plot). For anything more (a sponsored floor in the HQ, its logo on a city screen), get **written permission** first.
+- [ ] Decide whether plots that face a garden square should cost more than other premium plots. The code already flags them (`near` in `generatePlots`), so a separate price is a small change in `shared/engine.js`.
+- [ ] Register the Business City name and logo (the three-tower mark) as a trademark before launch.
 
 ## 6. Running it (every week)
 - [ ] Review **reports** daily: `GET /api/admin/overview` with your admin token; take down bad HQs with `POST /api/admin/buildings/<id>/archive`.

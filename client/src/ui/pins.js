@@ -13,7 +13,7 @@ const colors = {
 export function cityPins({ onPlace }) {
   const root = $('#pins'), v = new THREE.Vector3();
   let markers = [];
-  function sync(city, anchors, meshes) {
+  function sync(city, hq, meshes) {
     const places = [];
     for (const b of city.buildings) {
       const p = plotById(b.plotId), mesh = meshes.get(b.id);
@@ -21,15 +21,12 @@ export function cityPins({ onPlace }) {
       places.push({ x: p.x, z: p.z, y: mesh.userData.height + 2, label: b.name, icon: b.category,
         district: b.district, pick: { type: 'building', id: b.id } });
     }
-    for (const a of anchors) {
-      const images = { nimbus: 'cloud', frontier: 'ai', haven: 'beauty', bazaar: 'bag' };
-      places.push({ x: a.x, z: a.z, y: a.def.height + 4, label: a.def.name, icon: images[a.def.id],
-        district: a.def.district, pick: { type: 'anchor', id: a.def.id } });
-    }
-    const heights = { cityhall: 43, auction: 21, stadium: 20, fountain: 17, metro: 11 };
+    if (hq) places.push({ x: hq.x, z: hq.z, y: hq.height + 4, label: hq.def.name, icon: 'hq', district: 'P', pick: { type: 'hq', id: hq.id } });
+    const heights = { cityhall: 43, auction: 21, stadium: 20, metro: 11 };
     for (const a of LANDMARKS) {
-      places.push({ x: a.x, z: a.z, y: heights[a.id], label: a.name,
-        icon: a.id === 'fountain' ? 'pin' : a.id === 'cityhall' ? 'hq' : a.panel, district: 'P',
+      if (a.id === 'hq') continue; // pinned above, at the top of its mast
+      places.push({ x: a.x, z: a.z, y: heights[a.id] || 12, label: a.name,
+        icon: a.id === 'cityhall' ? 'ledger' : a.panel, district: 'P',
         pick: { type: 'landmark', id: a.id } });
     }
     root.hidden = false;
@@ -72,7 +69,7 @@ export function cityPins({ onPlace }) {
         if (roofAt(v.x, v.z) > v.y + 8) { hidden = true; break; }
       }
       if (hidden) continue;
-      const priority = dist + (p.pick.type === 'landmark' && p.pick.id !== 'fountain' ? 170 : 0);
+      const priority = dist + (p.pick.type === 'landmark' ? 170 : 0);
       candidates.push({ p, priority, x, y, hw });
     }
     candidates.sort((a,b) => a.priority - b.priority);

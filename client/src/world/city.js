@@ -6,12 +6,13 @@
 // can build a mental map of, so they keep exploring instead of getting lost.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CITY, DISTRICT_MAP, DISTRICTS, LANDMARKS, BILLBOARD_SPOTS, ANCHORS, blockCenter, WORLD_HALF, PARK, blockKind, districtAt } from '../../../shared/config.js';
+import { CITY, DISTRICT_MAP, DISTRICTS, LANDMARKS, BILLBOARD_SPOTS, SQUARES, blockCenter, WORLD_HALF, PARK, blockKind, districtAt } from '../../../shared/config.js';
 import { surfaces, surfacesReady } from './surfaces.js';
-import { publicGarden, fountain, civicDetails } from './plaza.js';
+import { publicGarden, civicDetails } from './plaza.js';
 import { addTrees } from './trees.js';
 import { buildManhattan, vacantHeight } from './manhattan.js';
-import { buildAnchors } from './anchors.js';
+import { buildCityHQ } from './cityhq.js';
+import { buildSquares } from './squares.js';
 import { labelTexture, billboardTexture } from './textures.js';
 import { Kit, KIT_MATS, rng, shade } from './geo.js';
 
@@ -202,18 +203,19 @@ export function buildCity(scene, screens) {
   const stalls = buildPlaza(scene, kit, screens, anim);
   const metro = buildMetro(scene, kit);
   const city = buildManhattan(scene, { colliders, kerb: KERB, addTrees });
-  const anchors = buildAnchors(scene, { colliders, kerb: KERB, addTrees, pickables });
+  const hq = buildCityHQ(scene, { colliders, kerb: KERB, addTrees, pickables, screens });
+  const squares = buildSquares(scene, { colliders, kerb: KERB, addTrees });
   const billboards = buildBillboards(scene, kit);
   scene.add(kit.build({ tiled: true }));
 
   return {
-    refreshVacant: city.refreshVacant, stalls, billboards, park: city.park, bridges: city.bridges, anchors: anchors.list,
+    refreshVacant: city.refreshVacant, stalls, billboards, park: city.park, bridges: city.bridges, hq, squares,
     update(dt, t, night) {
       signals.update(t);
       furniture.pools.material.opacity = night * 0.42;
       furniture.pools.visible = night > 0.02;
       metro.update(dt);
-      city.update(night); anchors.update(night);
+      city.update(night); hq.update(night);
       for (const a of anim) a(dt, t);
     },
   };
@@ -467,11 +469,13 @@ function buildPlaza(scene, kit, screens, anim) {
   const t = plazaTexture(); t.repeat.set(2 * PLAZA / 8, 2 * PLAZA / 8);
   const plaza = new THREE.Mesh(new THREE.BoxGeometry(2 * PLAZA, KERB, 2 * PLAZA), [mat(0xa7a39b), mat(0xa7a39b), mat(0xffffff, { map: t, roughness: 0.7 }), mat(0xa7a39b), mat(0xa7a39b), mat(0xa7a39b)]);
   plaza.position.y = KERB / 2; plaza.receiveShadow = true; scene.add(plaza);
-  // boulevards from each entrance to the fountain, lined with trees and benches
+  // boulevards from each entrance to Business City HQ, lined with trees (the HQ forecourt and the
+  // reflecting pools on the south approach take the inner part)
   const trees = [];
   for (const [ux, uz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     kit.box(ux ? 70 : 12, 0.03, ux ? 12 : 70, '#bfb5a3', { x: ux * 55, y: KERB + 0.015, z: uz * 55 });
     for (const d of [24, 36, 48, 60, 72, 84]) for (const s of [-1, 1]) {
+      if (d < 34 || (uz > 0 && d < 50)) continue;
       const x = ux * d + (ux ? 0 : s * 8), z = uz * d + (uz ? 0 : s * 8);
       trees.push([x, z, 1.05, KERB]);
       kit.cyl(1.1, 1.2, 0.5, 14, '#bdb6a8', { x, y: KERB + 0.25, z });
@@ -484,16 +488,9 @@ function buildPlaza(scene, kit, screens, anim) {
   for (const L of LANDMARKS) {
     const grp = new THREE.Group(); grp.position.set(L.x, KERB, L.z);
     const k = new Kit();
-    const facing = Math.atan2(-L.x, -L.z); // front faces the fountain
-    if (L.id === 'fountain') {
-      fountain(grp,k,anim);
-      for (let a = 0; a < 10; a++) { // benches around the fountain
-        const ang = (a / 10) * Math.PI * 2 + 0.3; const bx = Math.cos(ang) * 15, bz = Math.sin(ang) * 15;
-        k.box(2.4, 0.45, 0.7, '#cfc8bb', { x: bx, y: 0.23, z: bz, ry: -ang + Math.PI / 2 });
-        k.box(2.2, 0.08, 0.6, '#8a5a3b', { x: bx, y: 0.5, z: bz, ry: -ang + Math.PI / 2 });
-      }
-      colliders.push({ x: L.x, z: L.z, hw: 10, hd: 10 });
-    } else if (L.id === 'stadium') {
+    const facing = Math.atan2(-L.x, -L.z); // front faces the HQ in the middle of the square
+    if (L.id === 'hq') continue; // built by cityhq.js
+    if (L.id === 'stadium') {
       // arena: an open bowl with ribbed facade and a ring roof
       for (let row = 0; row < 11; row++) {
         const radius = 13.28 + row * .985;
@@ -583,9 +580,11 @@ function buildPlaza(scene, kit, screens, anim) {
     const label = labelSprite(L.name, 0.9); label.position.set(0, L.id === 'cityhall' ? 46 : L.id === 'stadium' ? 26 : 22, 0); grp.add(label);
     scene.add(grp);
   }
-  // Four double-sided LED pylons where the boulevards meet the square.
-  [[0, -64], [64, 0], [0, 64], [-64, 0]].forEach(([x, z], i) => {
-    const ry = Math.atan2(-x, -z);
+  // Four double-sided LED pylons where the boulevards enter the square, set beside the boulevard
+  // (not on it) so the view of Business City HQ stays open. They face along the boulevard.
+  [[0, -1, 1], [1, 0, 1], [0, 1, -1], [-1, 0, -1]].forEach(([ux, uz, side], i) => {
+    const x = ux * 78 + (ux ? 0 : side * 19), z = uz * 78 + (uz ? 0 : side * 19);
+    const ry = ux ? Math.PI / 2 : 0;
     const p = new THREE.Group(); p.position.set(x, KERB, z); p.rotation.y = ry;
     const kk = new Kit();
     kk.box(1.2, 8, 1.2, '#1d1f22', { y: 4 }, 'metal'); kk.box(12.4, 7.2, 1.0, '#16181b', { y: 11.6 }, 'metal');
@@ -691,7 +690,7 @@ function boardTexture(prime, near) {
   g.font = '700 24px Inter, sans-serif'; g.textAlign = 'right'; g.fillText(prime ? 'PREMIUM' : 'FREE', W - 24, 50); g.textAlign = 'left';
   g.fillStyle = '#111111'; g.font = '700 34px Inter, sans-serif'; g.fillText(prime ? 'Premium plot for your HQ' : 'Free plot for your HQ', 26, 136);
   g.fillStyle = '#4b5563'; g.font = '500 26px Inter, sans-serif'; g.fillText('36 × 36 m · floors 1 and 2 free', 26, 180);
-  if (near) { g.fillStyle = '#111111'; g.font = '700 26px Inter, sans-serif'; g.fillText(`Next to ${near} HQ`, 26, 222); }
+  if (near) { g.fillStyle = '#111111'; g.font = '700 26px Inter, sans-serif'; g.fillText(`Faces ${near}`, 26, 222); }
   g.fillStyle = '#111111'; g.fillRect(0, H - 58, W, 58);
   g.fillStyle = '#b8f5d0'; g.font = '700 26px Inter, sans-serif'; g.fillText('Walk up and press E to claim', 26, H - 29);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
@@ -700,8 +699,8 @@ function plotAssets(prime, near) {
   const key = (prime ? 'p' : 's') + (near || '');
   if (PLOT_ASSETS[key]) return PLOT_ASSETS[key];
   const base = PLOT_ASSETS[prime ? 'paint-p' : 'paint-s'] ||= new THREE.MeshBasicMaterial({ map: paintTexture(prime), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-  const anchor = near && ANCHORS.find((a) => a.id === near);
-  return (PLOT_ASSETS[key] = { paint: base, board: new THREE.MeshStandardMaterial({ map: boardTexture(prime, anchor && anchor.name), roughness: 0.6, emissive: 0xffffff, emissiveMap: null, emissiveIntensity: 0 }) });
+  const square = near && SQUARES.find((q) => q.id === near);
+  return (PLOT_ASSETS[key] = { paint: base, board: new THREE.MeshStandardMaterial({ map: boardTexture(prime, square && square.name), roughness: 0.6, emissive: 0xffffff, emissiveMap: null, emissiveIntensity: 0 }) });
 }
 let HOLO = null;
 function holoAssets() {

@@ -22,45 +22,50 @@ export const WORLD_HALF = (CITY.N / 2 + CITY.RING) * CITY.PITCH; // 500
 export const PARK = { i0: 1, i1: 4, j0: -2, j1: -1, name: 'Founders Park' };
 export const inPark = (i, j) => i >= PARK.i0 && i <= PARK.i1 && j >= PARK.j0 && j <= PARK.j1;
 
-// Anchor tenants: big companies with a whole block, a tower and their services inside.
-// Plots next to an anchor are worth more, because the anchor brings footfall (the "anchor store" effect
-// in shopping-centre economics). The demo uses FICTIONAL anchors on purpose: putting a real company's
-// name or logo here without a signed agreement would suggest a partnership that does not exist
-// (false endorsement / passing off). Replace these entries once a real company signs.
-export const ANCHORS = [
-  { id: 'frontier', name: 'Frontier Labs', tagline: 'Frontier AI models and the platform to build on them', block: [1, 1], style: 'stack', height: 196,
-    primary: '#e7e2d8', accent: '#111111', glow: '#ffffff', district: 'A',
-    services: [
-      { name: 'Frontier Models API', desc: 'Text, vision and voice models with one API key. Pay per token.', floor: 2 },
-      { name: 'Frontier Assistant', desc: 'An assistant for research, writing and code, on web and mobile.', floor: 2 },
-      { name: 'Startup Program', desc: 'API credits, office hours and early model access for seed-stage teams.', floor: 3 },
-      { name: 'Research', desc: 'Papers, model cards and safety evaluations, published in the open.', floor: 3 },
-    ] },
-  { id: 'nimbus', name: 'Nimbus', tagline: 'Search, cloud and maps used by a billion people', block: [4, 1], style: 'crown', height: 236,
-    primary: '#9fb7cc', accent: '#2f6bff', glow: '#bfe0ff', district: 'S',
-    services: [
-      { name: 'Nimbus Search', desc: 'Web search, news and shopping results in 40 languages.', floor: 2 },
-      { name: 'Nimbus Cloud', desc: 'Compute, storage, databases and AI infrastructure in 30 regions.', floor: 2 },
-      { name: 'Nimbus Maps', desc: 'Maps, routing and places data for apps and fleets.', floor: 3 },
-      { name: 'Nimbus for Startups', desc: 'Up to two years of cloud credits and technical mentors.', floor: 3 },
-    ] },
-  { id: 'haven', name: 'Haven AI', tagline: 'Safe, helpful AI assistants for work', block: [1, 4], style: 'terraces', height: 154,
-    primary: '#dcc9b0', accent: '#c2643a', glow: '#ffd9a8', district: 'C',
-    services: [
-      { name: 'Haven Assistant', desc: 'A careful AI assistant for analysis, writing and coding.', floor: 2 },
-      { name: 'Haven for Teams', desc: 'Shared projects, admin controls and data privacy for companies.', floor: 2 },
-      { name: 'Developer Platform', desc: 'APIs, tool use and agents for builders.', floor: 3 },
-      { name: 'Safety Research', desc: 'Interpretability and alignment research, shared with the field.', floor: 3 },
-    ] },
-  { id: 'bazaar', name: 'Bazaar One', tagline: 'Marketplace, payments and logistics for every seller', block: [4, 4], style: 'twin', height: 172,
-    primary: '#30343b', accent: '#e0b04a', glow: '#ffd27a', district: 'X',
-    services: [
-      { name: 'Bazaar Marketplace', desc: 'Sell to customers across India with one seller account.', floor: 2 },
-      { name: 'BazaarPay', desc: 'UPI, cards and pay-later at checkout. Settlements next day.', floor: 2 },
-      { name: 'Bazaar Logistics', desc: 'Pickup, warehousing and delivery to 19,000 pin codes.', floor: 3 },
-      { name: 'Seller Academy', desc: 'Free courses on listings, ads and growing a D2C brand.', floor: 3 },
-    ] },
+// Garden squares: four public gardens, one in each quarter of the startup district. They are
+// open space, not company towers, so the city has no brand in it that has not signed up.
+// Plots that face a garden square across the street are premium, like plots facing Founders Square.
+export const SQUARES = [
+  { id: 'banyan', name: 'Banyan Square', block: [1, 1], district: 'A', tree: '#3f7a3a' },
+  { id: 'neem', name: 'Neem Square', block: [4, 1], district: 'S', tree: '#4d8a3e' },
+  { id: 'gulmohar', name: 'Gulmohar Square', block: [1, 4], district: 'C', tree: '#c8462f' },
+  { id: 'amaltas', name: 'Amaltas Square', block: [4, 4], district: 'X', tree: '#e8b923' },
 ];
+export const squareAt = (i, j) => SQUARES.find((q) => q.block[0] === i && q.block[1] === j) || null;
+
+// Business City HQ: the city's own building, in the middle of Founders Square. It is the
+// biggest building in the startup district and holds the city's services, floor by floor.
+// `panel` names the panel each service opens (see `openService` in client/src/main.js).
+export const CITY_HQ = {
+  id: 'city-hq', name: 'Business City HQ', tagline: 'The home of every startup in the city',
+  x: 0, z: 0, half: 22, height: 50, accent: '#61efc2', ink: '#102330',
+  floors: [
+    { n: 1, name: 'Welcome Hall', blurb: 'Welcome Center, the startup directory and a model of the whole city.', services: [
+      { id: 'build', name: 'Welcome Center', desc: 'Claim your free plot and get help setting up your HQ.', panel: 'build' },
+      { id: 'directory', name: 'Startup Directory', desc: 'Search every HQ, product and price in the city.', panel: 'directory' },
+      { id: 'map', name: 'City Model', desc: 'A scale model of the city. Open the live map and go anywhere.', panel: 'map' },
+    ] },
+    { n: 2, name: 'Deals & Jobs Exchange', blurb: 'Every City Deal and every open role, in one hall.', services: [
+      { id: 'deals', name: 'City Deals', desc: 'Every deal and perk running in the city right now.', panel: 'deals' },
+      { id: 'jobs', name: 'Jobs Board', desc: 'Open roles at startups across all eight districts.', panel: 'jobs' },
+    ] },
+    { n: 3, name: 'Pitch Hall & Auction Room', blurb: 'Weekly pitch battles on stage, and startups for sale next door.', services: [
+      { id: 'pitch', name: 'Pitch Hall', desc: 'Weekly pitch battles. One vote per person; the winner goes in the City Ledger.', panel: 'pitch' },
+      { id: 'market', name: 'Auction Room', desc: 'Startups for sale, each with a data room.', panel: 'market' },
+    ] },
+    { n: 4, name: 'Founders Lounge', blurb: 'Passport desk, quest board, the City Ledger and a quiet place to work.', services: [
+      { id: 'passport', name: 'Passport Desk', desc: 'Your City Passport: stamps for every district and landmark.', panel: 'passport' },
+      { id: 'quests', name: 'Quest Board', desc: "Today's quests and your coins.", panel: 'quests' },
+      { id: 'ledger', name: 'City Ledger', desc: 'What happened in the city this week.', panel: 'ledger' },
+    ] },
+    { n: 5, name: 'Sky Deck', blurb: 'The Skyline ranking and a view over the whole city.', services: [
+      { id: 'skyline', name: 'The Skyline', desc: 'Startups ranked by real engagement over the last 7 days.', panel: 'skyline' },
+      { id: 'metro', name: 'City Lookout', desc: 'Telescopes over every district. Pick one and go there.', panel: 'metro' },
+    ] },
+  ],
+};
+export const hqService = (id) => CITY_HQ.floors.flatMap((f) => f.services.map((s) => ({ ...s, floor: f.n }))).find((s) => s.id === id) || null;
+
 // What stands on block (i, j). Core blocks are 0..N-1; the Manhattan ring runs from -RING to N+RING-1.
 // Harbour Row: the first ring row on the south side (opposite Founders Park) is plots too, not towers.
 // 8 blocks × 4 = 32 more plots, so the city has 104 standard and 40 premium plots (144).
@@ -73,14 +78,13 @@ export function districtAt(i, j) {
 }
 export function blockKind(i, j) {
   const core = i >= 0 && j >= 0 && i < CITY.N && j < CITY.N;
-  if (core) return DISTRICT_MAP[j][i] === 'P' ? 'plaza' : anchorAt(i, j) ? 'anchor' : 'plots';
+  if (core) return DISTRICT_MAP[j][i] === 'P' ? 'plaza' : squareAt(i, j) ? 'square' : 'plots';
   if (isHarbourRow(i, j)) return 'plots';
   if (i < -CITY.RING || j < -CITY.RING || i >= CITY.N + CITY.RING || j >= CITY.N + CITY.RING) return 'outside';
   return inPark(i, j) ? 'park' : 'fabric';
 }
-export const anchorAt = (i, j) => ANCHORS.find((a) => a.block[0] === i && a.block[1] === j) || null;
-
-// Where a point is, in words: the district, an anchor HQ, the park, a ring neighbourhood or the river.
+// Where a point is, in words: the district, Business City HQ, a garden square, the park, a ring
+// neighbourhood or the river.
 export const RING_AREAS = { n: 'Uptown', s: 'Harbour Side', w: 'West Side', e: 'East Side' };
 export function areaAt(x, z) {
   const H = WORLD_HALF, ax = Math.abs(x), az = Math.abs(z);
@@ -90,19 +94,22 @@ export function areaAt(x, z) {
   const i = Math.floor((x + (CITY.N / 2) * CITY.PITCH) / CITY.PITCH), j = Math.floor((z + (CITY.N / 2) * CITY.PITCH) / CITY.PITCH);
   const k = blockKind(i, j);
   if (k === 'park') return { id: 'park', name: PARK.name, color: '#3f8f3a' };
-  if (k === 'anchor') { const a = anchorAt(i, j); return { id: 'a:' + a.id, name: `${a.name} HQ`, color: a.accent === '#111111' ? '#333333' : a.accent, district: DISTRICT_MAP[j][i] }; }
-  if (k === 'plaza') return { id: 'P', name: 'Founders Square', color: '#111111' };
+  if (k === 'square') { const q = squareAt(i, j); return { id: 'q:' + q.id, name: q.name, color: '#3f8f3a', district: DISTRICT_MAP[j][i] }; }
+  if (k === 'plaza') {
+    if (Math.abs(x - CITY_HQ.x) < CITY_HQ.half + 8 && Math.abs(z - CITY_HQ.z) < CITY_HQ.half + 8) return { id: 'hq', name: CITY_HQ.name, color: '#0f8f6e' };
+    return { id: 'P', name: 'Founders Square', color: '#111111' };
+  }
   if (k === 'plots') { const d = districtAt(i, j); return { id: d, name: DISTRICTS[d].name, color: DISTRICTS[d].color, district: d }; }
   const side = j < 0 ? 'n' : j >= CITY.N ? 's' : i < 0 ? 'w' : 'e';
   return { id: 'ring-' + side, name: RING_AREAS[side], color: '#5b6470' };
 }
-// The anchor a plot sits right across the street from: blocks sharing a road with the anchor's block,
-// and only the two plots on the side that faces it (sx, sz = the plot's corner in its block).
-export function anchorNear(i, j, sx, sz) {
-  for (const a of ANCHORS) {
-    const di = a.block[0] - i, dj = a.block[1] - j;
+// The garden square a plot looks onto across the street: blocks sharing a road with the square's
+// block, and only the two plots on the side that faces it (sx, sz = the plot's corner in its block).
+export function squareNear(i, j, sx, sz) {
+  for (const q of SQUARES) {
+    const di = q.block[0] - i, dj = q.block[1] - j;
     if (Math.abs(di) + Math.abs(dj) !== 1) continue;
-    if ((di && sx === Math.sign(di)) || (dj && sz === Math.sign(dj))) return a;
+    if ((di && sx === Math.sign(di)) || (dj && sz === Math.sign(dj))) return q;
   }
   return null;
 }
@@ -132,9 +139,10 @@ export function blockCenter(i, j) {
   return { x: (i - (CITY.N - 1) / 2) * CITY.PITCH, z: (j - (CITY.N - 1) / 2) * CITY.PITCH };
 }
 
-// A plot is premium ("prime" in the code) when it looks straight onto Founders Square or an anchor HQ
-// across the street: that is where the footfall is, so it costs more. That is how real estate works,
-// and people already understand it. With this layout it gives exactly 40 premium plots.
+// A plot is premium ("prime" in the code) when it looks straight onto Founders Square (and Business
+// City HQ) or a garden square across the street: the best views and the most people walking past, so
+// it costs more. That is how real estate works, and people already understand it. With this layout it
+// gives exactly 40 premium plots.
 function facesPlaza(i, j, sx, sz) {
   return blockKind(i + sx, j) === 'plaza' || blockKind(i, j + sz) === 'plaza';
 }
@@ -151,7 +159,7 @@ export function generatePlots() {
       const c = blockCenter(i, j);
       const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
       corners.forEach(([sx, sz], k) => {
-        const near = anchorNear(i, j, sx, sz);
+        const near = squareNear(i, j, sx, sz);
         out.push({
           id: `p${i < 0 ? 'w' : i}${j}${k}`,
           i, j, k,
@@ -160,7 +168,7 @@ export function generatePlots() {
           district: d,
           tier: near || facesPlaza(i, j, sx, sz) ? 'prime' : 'standard',
           facing: sz, // the building front faces the road on this z side
-          near: near ? near.id : null, // next door to an anchor tenant
+          near: near ? near.id : null, // faces a garden square
         });
       });
     }
@@ -172,7 +180,7 @@ export const plotById = (id) => generatePlots().find((p) => p.id === id);
 
 // Plaza landmarks. The x and z values sit inside the 2x2 plaza blocks.
 export const LANDMARKS = [
-  { id: 'fountain', name: 'Founders Square', x: 0, z: 0, r: 14, panel: 'directory', blurb: 'The heart of the city. Search every startup.' },
+  { id: 'hq', name: 'Business City HQ', x: 0, z: 0, r: 24, panel: 'hq', blurb: "The city's own HQ: Welcome Center, directory, deals, jobs, Pitch Hall and the Sky Deck." },
   { id: 'stadium', name: 'Pitch Stadium', x: -52, z: -52, r: 26, panel: 'pitch', blurb: 'Weekly pitch battles. Visitors vote.' },
   { id: 'auction', name: 'Auction House', x: 52, z: -52, r: 22, panel: 'market', blurb: 'Startups for sale. Verified data rooms.' },
   { id: 'cityhall', name: 'City Hall', x: -52, z: 52, r: 22, panel: 'ledger', blurb: 'The City Ledger and the Skyline leaderboard.' },
@@ -197,7 +205,7 @@ export const SKUS = {
   floors3: { id: 'floors3', kind: 'floors', n: 3, days: 30, price: 999, label: '+3 floors', note: '30 days · best value', badge: 'Best value' },
   floors6: { id: 'floors6', kind: 'floors', n: 6, days: 30, price: 1799, label: '+6 floors (Skyline)', note: '30 days' },
   plotStd: { id: 'plotStd', kind: 'plot', tier: 'standard', days: 30, price: 1999, label: 'Extra plot', note: 'standard · 30 days' },
-  plotPrime: { id: 'plotPrime', kind: 'plot', tier: 'prime', days: 30, price: 4999, label: 'Premium plot', note: 'faces Founders Square or an anchor HQ · 30 days' },
+  plotPrime: { id: 'plotPrime', kind: 'plot', tier: 'prime', days: 30, price: 4999, label: 'Premium plot', note: 'faces Founders Square or a garden square · 30 days' },
   billboard: { id: 'billboard', kind: 'billboard', days: 7, price: 2999, label: 'Plaza billboard', note: '7 days' },
   featured: { id: 'featured', kind: 'featured', days: 7, price: 1499, label: 'Featured on Founders Square', note: '7 days' },
   pro: { id: 'pro', kind: 'pro', days: 30, price: 299, label: 'Analytics Pro', note: '30 days' },
@@ -314,7 +322,7 @@ export const QUESTS = [
 export const DROPS = { perDay: 6, coins: 15, dailyCap: 10 };
 
 // The City Passport: permanent stamps. Completion is a status goal, not a timer, so nobody loses anything.
-export const PASSPORT = { hqMilestones: [10, 25, 50], citizenCoins: 200, landmarks: ['fountain', 'stadium', 'auction', 'cityhall', 'metro'] };
+export const PASSPORT = { hqMilestones: [10, 25, 50], citizenCoins: 200, landmarks: ['hq', 'stadium', 'auction', 'cityhall', 'metro'] };
 
 // Crowd Pullers: HQs that bring new people into the city through their own links.
 export const CROWD = { welcomeCoins: 25, signupWeight: 5, featuredTop: 3, featuredDays: 7 };

@@ -113,7 +113,7 @@ export async function photoTour(screen, requested) {
           if (b.id === cafe()?.id) view(pid === 'item1' ? 5 : 4);
           discovery.product(b, pid);
         } catch { toast('This item is no longer available.'); }
-      } else if (location.hash.startsWith('#b-') && !location.hash.startsWith('#b-anchor:')) {
+      } else if (location.hash.startsWith('#b-') && location.hash !== '#b-city-hq') {
         try {
           const b = await api.building(location.hash.slice(3));
           if (b.id === cafe()?.id) view(4);

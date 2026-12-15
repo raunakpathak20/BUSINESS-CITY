@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CITY, LANDMARKS, WORLD_HALF, plotById } from '../../../shared/config.js';
+import { CITY, DISTRICTS, LANDMARKS, WORLD_HALF, plotById } from '../../../shared/config.js';
 
 // Index the actual skyline once per city change. The extra margin covers the
 // wings during a bank as well as a frame's travel at full throttle.
@@ -27,7 +27,7 @@ export function skylineIndex(boxes, margin = 13) {
 }
 
 export function flightObstacles() {
-  const heights = { fountain: 18, stadium: 22, auction: 22, cityhall: 44, metro: 11 };
+  const heights = { hq: 56, stadium: 22, auction: 22, cityhall: 44, metro: 11 };
   return [
     ...LANDMARKS.map(p => ({ x: p.x, z: p.z, hw: p.r, hd: p.r, h: heights[p.id] })),
     { x: WORLD_HALF + 100, z: -200, hw: 75, hd: 14, h: 56 },
@@ -37,24 +37,23 @@ export function flightObstacles() {
 
 // A continuous scenic loop, independent of which plots happen to be filled.
 // Each chapter features a business from the district under the flight path.
-// Empty districts still have an anchor or a landmark to visit.
+// A district with no HQ yet points at its open plots, and E lands you at Business City HQ.
 const CHAPTERS = [
-  ['V', 0, 219, 'haven'], ['C', -130, 216, 'haven'], ['D', -222, 85, 'haven'],
-  ['A', -244, -128, 'frontier'], ['F', -64, -252, 'frontier'],
-  ['S', 165, -236, 'nimbus'], ['G', 247, -41, 'nimbus'], ['X', 221, 148, 'bazaar'],
+  ['V', 0, 219], ['C', -130, 216], ['D', -222, 85],
+  ['A', -244, -128], ['F', -64, -252],
+  ['S', 165, -236], ['G', 247, -41], ['X', 221, 148],
 ];
 
-export function scenicRoute(buildings, anchors, roofAt) {
-  const stops = CHAPTERS.map(([district, x, z, anchor]) => {
+export function scenicRoute(buildings, hq, roofAt) {
+  const stops = CHAPTERS.map(([district, x, z]) => {
     const score = b => {
       const p = plotById(b.plotId);
       return (b.deal ? 120 : 0) + (b.products ? 80 : 0) - Math.hypot(p.x - x, p.z - z);
     };
     const b = buildings.filter(b => b.district === district && b.name !== 'Coming soon' && plotById(b.plotId))
       .sort((a, b) => score(b) - score(a))[0];
-    const a = anchors.find(a => a.def.id === anchor);
-    const place = b || a.def;
-    return { x, z, district, bid: b ? b.id : a.id, name: place.name, tagline: place.deal?.title || place.tagline };
+    if (b) return { x, z, district, bid: b.id, name: b.name, tagline: b.deal?.title || b.tagline };
+    return { x, z, district, bid: hq.id, name: DISTRICTS[district].name, tagline: `Plots open for startups · land at ${hq.def.name}` };
   });
   const curve = new THREE.CatmullRomCurve3(stops.map(s => new THREE.Vector3(s.x, 0, s.z)), true);
   const length = curve.getLength(), steps = Math.ceil(length / 3);

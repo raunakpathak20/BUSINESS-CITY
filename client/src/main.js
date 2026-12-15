@@ -1,6 +1,6 @@
 // Business City: client entry. Owns the 3D world, the player, the camera and the glue to the UI.
 import * as THREE from 'three';
-import { CITY, DISTRICT_MAP, DISTRICTS, LANDMARKS, BILLBOARD_SPOTS, generatePlots, plotById, blockCenter, WORLD_HALF, areaAt } from '../../shared/config.js';
+import { CITY, CITY_HQ, DISTRICT_MAP, DISTRICTS, LANDMARKS, BILLBOARD_SPOTS, generatePlots, plotById, blockCenter, WORLD_HALF, areaAt } from '../../shared/config.js';
 import { buildCity, colliders, pickables, makePlotMarker, setBillboard, groundY, KERB, roads } from './world/city.js';
 import { makeBuilding, disposeBuilding, setNight } from './world/buildings.js';
 import { makeAvatar, animateAvatar, setAvatarColors, setPose } from './world/avatar.js';
@@ -20,7 +20,8 @@ import { createVisitors } from './world/visitors.js';
 import { createPeople } from './world/people.js';
 import { setGlowLevel } from './world/geo.js';
 import { buildInterior } from './world/interior.js';
-import { anchorSummary } from './world/anchors.js';
+import { hqSummary } from './world/cityhq.js';
+import { buildHQInterior } from './world/hqInterior.js';
 import { createCityMap } from './ui/map.js';
 import { createEngineSound } from './world/audio.js';
 import { burst, updateFx } from './world/fx.js';
@@ -57,6 +58,8 @@ try { quality = localStorage.getItem('bc.quality') || quality; } catch {}
 const env = createEnv(renderer, scene, camera, { quality });
 const screens = createScreenNetwork(env.state);
 const world = buildCity(scene, screens);
+const HQ_ID = CITY_HQ.id;
+const isHQ = (bid) => bid === HQ_ID;
 const engine = createEngineSound();
 const traffic = createTraffic(scene, matchMedia('(pointer: coarse)').matches ? 60 : 110);
 const crowd = createPeople(scene, matchMedia('(pointer: coarse)').matches ? 200 : 380);
@@ -131,9 +134,9 @@ const app = {
     }
     setFloor(floor, pid);
   },
-  showCard(id) { if (id.startsWith('anchor:')) P.showAnchor(app, id.slice(7)); else P.showBuildingCard(app, id); },
+  showCard(id) { if (isHQ(id)) P.showHQ(app); else P.showBuildingCard(app, id); },
   goTo(bid) { closePanel(); teleportToBuilding(bid, true); },
-  anchors: () => world.anchors,
+  hq: () => world.hq,
   goPlot(pid, open = true) {
     const p = plotById(pid); if (!p) return;
     closePanel(); if (interior) exitInterior();
@@ -147,7 +150,9 @@ const app = {
     hd: () => env.quality === 'high', setHd(on) { env.setQuality(on ? 'high' : 'low'); resize(); try { localStorage.setItem('bc.quality', on ? 'high' : 'low'); } catch {} renderDriveHud(); },
     night: () => nightView, setNight(on) { if (on !== nightView) toggleTime(); },
   },
-  goAnchor(id, enter) { closePanel(); teleportToBuilding('anchor:' + id, false); if (enter) enterBuilding('anchor:' + id); },
+  // Walk to Business City HQ; with enter, go in (optionally straight to a floor).
+  goHQ(enter, floor) { closePanel(); teleportToBuilding(HQ_ID, false); if (enter) enterBuilding(HQ_ID, floor ? { floor } : null); },
+  openService(panel) { openService(panel); },
   metro(d) {
     if (d === 'P') { teleport(0, 44, 0); return; }
     let target = null;
@@ -174,7 +179,7 @@ const discovery = createDiscovery(app);
 app.discovery = discovery;
 const pins = cityPins({ onPlace(pick) {
   if (pick.type === 'building') P.showBuildingCard(app, pick.id);
-  else if (pick.type === 'anchor') P.showAnchor(app, pick.id);
+  else if (pick.type === 'hq') P.showHQ(app);
   else {
     const l = LANDMARKS.find(o => o.id === pick.id);
     if (l) { teleport(l.x, l.z + l.r + 2, 0); interact(pick); }
@@ -217,7 +222,7 @@ function syncWorld() {
   roofAt = skylineIndex(obstacles);
   cameraRoofAt = skylineIndex(obstacles, 2);
   rings.fit(roofAt);
-  pins.sync(app.city, world.anchors, buildingMeshes);
+  pins.sync(app.city, world.hq, buildingMeshes);
   screens.setCity(app.city);
   drops.setDrops(app.city.drops || [], doorOf, groundY, takenDrops);
   drops.setDeals(app.city.buildings, doorOf, groundY);
@@ -253,7 +258,7 @@ function teleport(x, z, yaw) {
 }
 
 function doorOf(bid) {
-  if (String(bid).startsWith('anchor:')) { const a = world.anchors.find((x) => x.id === bid); return a ? { ...a.door, b: null } : null; }
+  if (isHQ(bid)) return { ...world.hq.door, b: null };
   const b = app.city.buildings.find((x) => x.id === bid);
   const p = b && plotById(b.plotId);
   if (!p) return null;
@@ -267,7 +272,7 @@ function teleportToBuilding(bid, openCard) {
   teleport(d.x, d.z, d.yaw);
   arrival = 1;
   cam.yaw += .18; cam.pitch = .055;
-  if (openCard) { if (String(bid).startsWith('anchor:')) P.showAnchor(app, bid.slice(7)); else P.showBuildingCard(app, bid); }
+  if (openCard) { if (isHQ(bid)) P.showHQ(app); else P.showBuildingCard(app, bid); }
 }
 
 // Walk, ride or drive. Vehicles stay parked where you leave them.
@@ -363,7 +368,7 @@ function startTour() {
   if (interior) exitInterior();
   setMode('jet', true);
   rings.cancel(); $('#raceHud').hidden = true;
-  tour = scenicRoute(app.city.buildings, world.anchors, roofAt);
+  tour = scenicRoute(app.city.buildings, world.hq, roofAt);
   jumpTour(0);
   setPaused(false);
 }
@@ -586,9 +591,9 @@ function updateNearest() {
       const dist = Math.hypot(p.x - px, p.z - pz);
       if (dist < 55 && dist < bd) { bd = dist; best = { type: 'land', id: b.id, label: `Land at ${b.name}` }; }
     }
-    if (!inOverview && !tour && !rings.race.on) for (const a of world.anchors) {
-      const dist = Math.hypot(a.x - px, a.z - pz);
-      if (dist < 60 && dist < bd) { bd = dist; best = { type: 'land', id: a.id, label: 'Land at ' + a.def.name }; }
+    if (!inOverview && !tour && !rings.race.on) {
+      const dist = Math.hypot(world.hq.x - px, world.hq.z - pz);
+      if (dist < 70 && dist < bd) { bd = dist; best = { type: 'land', id: HQ_ID, label: 'Land at ' + CITY_HQ.name }; }
     }
     const key = best ? best.id : '';
     if (key !== (nearest ? nearest.id : '')) { nearest = best; const el = $('#prompt'); if (best) { el.innerHTML = `<kbd>E</kbd> ${h(best.label)}`; el.hidden = false; } else el.hidden = true; }
@@ -599,11 +604,12 @@ function updateNearest() {
     const dist = Math.hypot(d.x - px, d.z - pz);
     if (dist < (mode() === 'walk' ? 7 : 11) && dist < bd) { bd = dist; best = { type: 'building', id: b.id, label: `Enter ${b.name}` }; }
   }
-  for (const a of world.anchors) {
-    const dist = Math.hypot(a.door.x - px, a.door.z - pz);
-    if (dist < (mode() === 'walk' ? 8 : 12) && dist < bd) { bd = dist; best = { type: 'building', id: a.id, label: `Enter ${a.def.name} HQ` }; }
+  for (const d of world.hq.doors) { // four entrances, one on each side
+    const dist = Math.hypot(d.x - px, d.z - pz);
+    if (dist < (mode() === 'walk' ? 8 : 12) && dist < bd) { bd = dist; best = { type: 'building', id: HQ_ID, label: `Enter ${CITY_HQ.name}` }; }
   }
   for (const L of LANDMARKS) {
+    if (L.id === 'hq') continue; // the HQ has real doors (above)
     const dist = Math.hypot(L.x - px, L.z - pz) - L.r;
     if (dist < 7 && dist < bd) { bd = dist; best = { type: 'landmark', id: L.id, label: L.name }; }
   }
@@ -621,8 +627,6 @@ function updateNearest() {
     const el = $('#prompt');
     if (best) { el.innerHTML = `<kbd>E</kbd> ${h(best.label)}`; el.hidden = false; } else el.hidden = true;
   }
-  // Where you are: a district, an anchor HQ, the park, a ring neighbourhood or the waterfront
-
 }
 
 function interact(t) {
@@ -639,22 +643,22 @@ function interact(t) {
   else if (t.type === 'landmark') {
     const L = LANDMARKS.find((x) => x.id === t.id);
     if (app.me) api.landmark(L.id).then(app.questDone).catch(() => {});
-    ({ directory: P.showDirectory, pitch: P.showPitch, market: P.showMarket, ledger: P.showLedger, metro: P.showMetro })[L.panel](app);
+    openService(L.panel);
   }
 }
 
 // ---------- Interiors ----------
 function updateInteriorUrl(pid) {
   const bid = interior.b.id;
-  const hash = pid && !interior.b.anchor
+  const hash = pid && !interior.b.hq
     ? '#product-' + encodeURIComponent(bid) + '/' + encodeURIComponent(pid)
     : '#b-' + bid;
   if (location.hash !== hash) history.replaceState(null, '', hash);
 }
 async function enterBuilding(bid, product, building) {
   let b;
-  const anchor = String(bid).startsWith('anchor:');
-  if (anchor) b = anchorSummary(bid);
+  const hq = isHQ(bid);
+  if (hq) b = hqSummary();
   else try { b = building?.id === bid ? building : await api.building(bid); } catch (e) { return toast(e.message, 'bad'); }
   if (!b) return;
   if (interior) exitInterior();
@@ -666,17 +670,18 @@ async function enterBuilding(bid, product, building) {
   interiorPromptKey = '';
   const floor = Math.max(1, Math.min(b.floors, product?.floor || 1));
   wakeView();
-  interior = { b, floor, view: buildInterior(b, floor, { ...interiorOpts(), highlight: product?.id }) };
-  if (product) interior.view.focusProduct(product.id);
+  interior = { b, floor, view: makeInterior(b, floor, product?.id) };
+  if (product?.id) interior.view.focusProduct(product.id);
   discovery.visit(bid);
   resize();
   $('#interiorHud').hidden = false; $('#prompt').hidden = true; $('#minimap').hidden = true; $('#mapBtn').hidden = true; $('#questMini').hidden = true; $('#joy').hidden = !isTouch; $('#drive').hidden = true;
   nearest = null;
   renderInteriorHud();
   updateInteriorUrl(product?.id);
-  if (anchor) {
-    if (app.me) api.landmark(bid).then(app.questDone).catch(() => {});
-    toast(`Welcome to ${b.name}. Take the lift to see what they offer, floor by floor.`, '', 4000);
+  if (hq) {
+    if (app.me) api.landmark('hq').then(app.questDone).catch(() => {});
+    if (floor === 1) toast(`Welcome to ${b.name}. Claim a plot at the Welcome Center, or take the lift to the Sky Deck.`, '', 5000);
+    else toast(`${b.name} · floor ${floor}: ${CITY_HQ.floors[floor - 1].name}`, '', 3000);
     return;
   }
   api.visit(bid).then((r) => {
@@ -696,15 +701,20 @@ async function enterBuilding(bid, product, building) {
 function interiorOpts() {
   return { renderer, night: env.state.night, quality: env.quality, avatar: { body: '#' + player.userData.bodyMat.color.getHexString(), head: '#' + player.userData.skin.color.getHexString() } };
 }
+// Business City HQ has its own building; every startup HQ uses the shared interior.
+function makeInterior(b, floor, pid) {
+  return b.hq ? buildHQInterior(floor, { ...interiorOpts(), city: app.city }) : buildInterior(b, floor, { ...interiorOpts(), highlight: pid });
+}
 function setFloor(n, pid) {
   wakeView();
   interior.view.dispose();
   interiorPromptKey = ''; $('#prompt').hidden = true;
-  interior.floor = n; interior.view = buildInterior(interior.b, n, { ...interiorOpts(), highlight:pid });
+  interior.floor = n; interior.view = makeInterior(interior.b, n, pid);
   if (pid) interior.view.focusProduct(pid);
   updateInteriorUrl(pid);
   resize(); renderInteriorHud();
-  if (n > 1 && !pid) toast(`Floor ${n}`, '', 1500);
+  if (interior.b.hq) toast(`Floor ${n} · ${CITY_HQ.floors[n - 1].name}`, '', 2200);
+  else if (n > 1 && !pid) toast(`Floor ${n}`, '', 1500);
 }
 function exitInterior() {
   if (!interior) return;
@@ -720,17 +730,17 @@ function exitInterior() {
   resize();
 }
 async function refreshInterior() {
-  if (!interior || interior.b.anchor) return;
+  if (!interior || interior.b.hq) return;
   interior.b = await api.building(interior.b.id);
   setFloor(interior.floor);
 }
 function renderInteriorHud() {
   const b = interior.b;
   $('#interiorHud').innerHTML = `
-    <div class="ihead"><b>${h(b.name)}</b><span>${h(b.tagline || '')}</span></div>
-    <div class="floors" role="group" aria-label="Floors">${Array.from({ length: b.floors }, (_, k) => k + 1).reverse().map((f) => `<button class="${f === interior.floor ? 'on' : ''}" data-floor="${f}" aria-label="Floor ${f}">${f}</button>`).join('')}</div>
+    <div class="ihead"><b>${h(b.name)}</b><span>${h(b.hq ? `Floor ${interior.floor} · ${CITY_HQ.floors[interior.floor - 1].name}` : b.tagline || '')}</span></div>
+    <div class="floors" role="group" aria-label="Floors">${Array.from({ length: b.floors }, (_, k) => k + 1).reverse().map((f) => { const fn = b.hq ? `Floor ${f}: ${CITY_HQ.floors[f - 1].name}` : `Floor ${f}`; return `<button class="${f === interior.floor ? 'on' : ''}" data-floor="${f}" aria-label="${h(fn)}" title="${h(fn)}">${f}</button>`; }).join('')}</div>
     <div class="iact">
-      ${b.products.length ? `<button class="btn primary" id="iShop">${icon('bag')}${b.anchor ? 'Services' : 'Shop'} · ${b.products.length}</button>` : ''}
+      ${b.products.length ? `<button class="btn primary" id="iShop">${icon('bag')}${b.hq ? 'Services' : 'Shop'} · ${b.products.length}</button>` : ''}
       ${b.deal && !b.isOwner ? `<button class="btn" id="iDeal">${icon('deals')} Deal</button>` : ''}
       ${discovery.next(b.id) ? `<button class="btn" id="iNext">${icon('route')} Next stop</button>` : ''}
       ${b.isOwner ? '<button class="btn primary" id="iEdit">Edit HQ</button>' : ''}
@@ -741,7 +751,7 @@ function renderInteriorHud() {
     <p class="ihint">${isTouch ? 'Joystick to walk, drag to look. Tap products, screens and kiosks.' : 'WASD to walk, drag to look, E to use what is in front of you. Click products to view and buy.'}</p>`;
   $$('[data-floor]').forEach((x) => x.onclick = () => setFloor(+x.dataset.floor));
   $('#iExit').onclick = exitInterior;
-  $('#iShop')?.addEventListener('click', () => discovery.showcase(b));
+  $('#iShop')?.addEventListener('click', () => b.hq ? P.showHQ(app) : discovery.showcase(b));
   $('#iDeal')?.addEventListener('click', () => interiorPick({ type: 'deal' }));
   $('#iNext')?.addEventListener('click', () => discovery.trail());
   $('#iShare').onclick = () => P.shareModal(app, b);
@@ -751,12 +761,11 @@ function renderInteriorHud() {
 function interiorPick(pick) {
   const b = interior.b;
   const again = () => refreshInterior().then(() => interiorPick(pick));
-  if (b.anchor) {
-    if (pick.type === 'product') return P.showService(app, b, pick.id);
+  if (b.hq) {
+    if (pick.type === 'panel') return openService(pick.id);
     if (pick.type === 'exit') return exitInterior();
     if (pick.type === 'elevator') return showElevator();
-    if (pick.type === 'board' || pick.type === 'story') return P.showAnchor(app, b.anchor);
-    return toast(`${b.name} is an anchor company on HQ Row.`, '', 2500);
+    return P.showHQ(app);
   }
   if (pick.type === 'product') P.showProduct(app, b, pick.id);
   else if (pick.type === 'board') P.showText(b.board.headline || b.name, [b.board.announcement, ...(b.board.metrics || []).map((m) => `${m.label}: ${m.value}`), b.tagline].filter(Boolean).join('\n'));
@@ -848,7 +857,7 @@ canvas.addEventListener('pointerup', (e) => {
   if (interior) { if (hit.pick) interiorPick(hit.pick); else if (hit.point) interior.view.walkTo(hit.point); return; }
   if (hit.pick) {
     if (hit.pick.type === 'building') P.showBuildingCard(app, hit.pick.id);
-    else if (hit.pick.type === 'anchor') P.showAnchor(app, hit.pick.id);
+    else if (hit.pick.type === 'hq') P.showHQ(app);
     else interact(hit.pick);
   } else if (hit.point && mode() === 'walk') walkTo = { x: hit.point.x, z: hit.point.z };
 });
@@ -1006,7 +1015,7 @@ document.addEventListener('pointerdown', e => {
 $('#account').onclick = () => P.showAccount(app);
 $('#saved').onclick = () => discovery.saved();
 $('#brand').onclick = overview;
-$('#demoBar').onclick = () => P.showText('Business City demo', 'The sample businesses, services and offers are fictional. You can try a demo order without entering payment details.' + (api.mode === 'local' ? ' This copy stores your city in this browser.' : ' This preview is a shared city.'));
+$('#demoBar').onclick = () => P.showText('Business City demo', 'This is a preview. Payments are simulated: you can try an order without entering payment details.' + (api.mode === 'local' ? ' This copy keeps your city in this browser only, so nothing you build here is public.' : ' Any sample startups in this preview are fictional.'));
 $('#panelClose').onclick = closePanel;
 $('#myHq').onclick = async () => {
   if (!app.me && !(await P.signIn(app, 'Sign in to claim your free plot'))) return;
@@ -1015,6 +1024,14 @@ $('#myHq').onclick = async () => {
   claimNearest();
 };
 const help = () => P.showControls(app, mode(), isTouch);
+// The services in Business City HQ (CITY_HQ.floors[].services[].panel) and the plaza landmarks.
+function openService(panel) {
+  if (panel === 'build') return $('#myHq').click();
+  if (panel === 'map') return cityMap.show();
+  if (panel === 'hq') return P.showHQ(app);
+  const fn = nav[panel];
+  if (fn) fn(app);
+}
 const nav = { directory: P.showDirectory, metro: P.showMetro, quests: P.showQuests, skyline: P.showSkyline,
   market: P.showMarket, pitch: P.showPitch, ledger: P.showLedger, deals: P.showDeals, jobs: P.showJobsBoard,
   passport: P.showPassport, account: P.showAccount, rings: startRace, help };
@@ -1055,7 +1072,7 @@ const cityMap = createCityMap({
   goPlot: (pid) => app.goPlot(pid, true),
   showPlot: (pid) => P.showPlot(app, pid),
   showHq: (bid) => P.showBuildingCard(app, bid),
-  showAnchor: (id) => P.showAnchor(app, id),
+  showHQ: () => P.showHQ(app),
 });
 function drawMinimap() { cityMap.drawMini(mm); if (cityMap.open) cityMap.tick(); }
 mm.addEventListener('click', () => cityMap.show());
@@ -1256,11 +1273,7 @@ async function route() {
     }
     return;
   }
-  if (hsh.startsWith('b-anchor:')) {
-    const bid = hsh.slice(2);
-    if (world.anchors.some((a) => a.id === bid)) { teleportToBuilding(bid, false); await enterBuilding(bid); }
-    return;
-  }
+  if (hsh === 'b-' + HQ_ID) { teleportToBuilding(HQ_ID, false); await enterBuilding(HQ_ID); return; }
   if (hsh.startsWith('b-')) {
     const bid = hsh.slice(2);
     if (app.city.buildings.some((b) => b.id === bid)) {

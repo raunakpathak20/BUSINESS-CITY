@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../shared/engine.js';
-import { generatePlots, FREE_FLOORS, ANCHORS, PARK, WORLD_HALF, CITY, blockCenter, blockKind, areaAt } from '../shared/config.js';
+import { generatePlots, FREE_FLOORS, SQUARES, CITY_HQ, LANDMARKS, PASSPORT, hqService, PARK, WORLD_HALF, CITY, blockCenter, blockKind, areaAt } from '../shared/config.js';
 import { seedDemo } from '../shared/seed.js';
 
 const T0 = Date.UTC(2026, 11, 14, 10);
@@ -10,7 +10,7 @@ const DAY = 86400000;
 const fresh = () => { const db = E.emptyDB(); const a = E.createUser(db, { name: 'Asha', now: T0 }); const v = E.createUser(db, { name: 'Vik', now: T0 }); return { db, a, v }; };
 const std = () => generatePlots().filter((p) => p.tier === 'standard');
 
-test('144 plots: 104 standard and 40 premium, none on an anchor block', () => {
+test('144 plots: 104 standard and 40 premium, none on a garden square', () => {
   const ps = generatePlots();
   assert.equal(ps.length, 144);
   assert.equal(ps.filter((p) => p.tier === 'standard').length, 104);
@@ -18,29 +18,52 @@ test('144 plots: 104 standard and 40 premium, none on an anchor block', () => {
   assert.equal(new Set(ps.map((p) => p.id)).size, 144);
   // Harbour Row: the first ring row south of the district is plots too
   assert.equal(ps.filter((p) => p.j === CITY.N).length, 32);
-  // premium = faces Founders Square or an anchor HQ across the street
+  // premium = faces Founders Square or a garden square across the street
   for (const p of ps.filter((x) => x.tier === 'prime')) {
     const plaza = blockKind(p.i + Math.sign(p.x - blockCenter(p.i, p.j).x), p.j) === 'plaza' || blockKind(p.i, p.j + Math.sign(p.z - blockCenter(p.i, p.j).z)) === 'plaza';
     assert.ok(plaza || p.near, `${p.id} is premium for a reason`);
   }
-  // no plot sits on an anchor block
-  for (const a of ANCHORS) { const c = blockCenter(a.block[0], a.block[1]); assert.ok(!ps.some((p) => Math.abs(p.x - c.x) < 40 && Math.abs(p.z - c.z) < 40)); }
+  // no plot sits on a garden square
+  for (const q of SQUARES) {
+    assert.equal(blockKind(q.block[0], q.block[1]), 'square');
+    const c = blockCenter(q.block[0], q.block[1]); assert.ok(!ps.some((p) => Math.abs(p.x - c.x) < 40 && Math.abs(p.z - c.z) < 40));
+  }
 });
 
-test('plots next to an anchor are flagged, and only on the side that faces it', () => {
+test('plots facing a garden square are flagged, premium, and close to it', () => {
   const ps = generatePlots();
   const near = ps.filter((p) => p.near);
   assert.equal(near.length, 32);
   for (const p of near) {
-    const a = ANCHORS.find((x) => x.id === p.near); const c = blockCenter(a.block[0], a.block[1]);
-    assert.ok(Math.hypot(p.x - c.x, p.z - c.z) < 120, `${p.id} is close to ${a.name}`);
+    const q = SQUARES.find((x) => x.id === p.near); const c = blockCenter(q.block[0], q.block[1]);
+    assert.equal(p.tier, 'prime');
+    assert.ok(Math.hypot(p.x - c.x, p.z - c.z) < 120, `${p.id} is close to ${q.name}`);
   }
+  for (const q of SQUARES) assert.equal(near.filter((p) => p.near === q.id).length, 8, `${q.name} has 8 plots facing it`);
 });
 
-test('areaAt names districts, anchors, the park, the ring and the river', () => {
-  assert.equal(areaAt(0, 0).name, 'Founders Square');
-  const fr = ANCHORS[0], c = blockCenter(fr.block[0], fr.block[1]);
-  assert.equal(areaAt(c.x, c.z).name, `${fr.name} HQ`);
+test('Business City HQ: in the middle of Founders Square, five floors, every service opens a panel', () => {
+  assert.equal(CITY_HQ.x, 0); assert.equal(CITY_HQ.z, 0);
+  assert.equal(blockKind(2, 2), 'plaza');
+  assert.equal(CITY_HQ.floors.length, 5);
+  CITY_HQ.floors.forEach((f, i) => { assert.equal(f.n, i + 1); assert.ok(f.services.length >= 2, `floor ${f.n} has services`); });
+  const ids = CITY_HQ.floors.flatMap((f) => f.services.map((s) => s.id));
+  assert.equal(new Set(ids).size, ids.length);
+  for (const id of ids) assert.ok(hqService(id).panel, `${id} opens a panel`);
+  assert.equal(hqService('skyline').floor, 5);
+  assert.equal(hqService('nope'), null);
+  // no plot is inside the HQ or its forecourt
+  assert.ok(!generatePlots().some((p) => Math.abs(p.x) < 60 && Math.abs(p.z) < 60));
+  // it is a landmark for the passport
+  assert.ok(LANDMARKS.some((l) => l.id === 'hq'));
+  assert.ok(PASSPORT.landmarks.includes('hq'));
+});
+
+test('areaAt names districts, Business City HQ, the squares, the park, the ring and the river', () => {
+  assert.equal(areaAt(0, 0).name, 'Business City HQ');
+  assert.equal(areaAt(0, 70).name, 'Founders Square');
+  const q = SQUARES[0], c = blockCenter(q.block[0], q.block[1]);
+  assert.equal(areaAt(c.x, c.z).name, q.name);
   const pc = blockCenter(PARK.i0, PARK.j0);
   assert.equal(areaAt(pc.x, pc.z).name, PARK.name);
   assert.equal(areaAt(-450, 0).name, 'West Side');
@@ -66,15 +89,16 @@ test('screen message and rooftop billboard are cleaned and saved', () => {
   assert.equal(E.publicBuilding(db, bid, a, Date.now()).roofSign.text, 'kept'); // the owner still sees the draft
 });
 
-test('HQ Row: visiting an anchor HQ stamps the passport once', () => {
+test('walking into Business City HQ stamps the passport once', () => {
   const { db, a: u } = fresh();
   const a = u.id;
-  const r1 = E.stampLandmark(db, a, 'anchor:' + ANCHORS[1].id, Date.now());
+  const r1 = E.stampLandmark(db, a, 'hq', Date.now());
   assert.equal(r1.stamps.length, 1);
-  assert.equal(E.stampLandmark(db, a, 'anchor:' + ANCHORS[1].id, Date.now()).stamps.length, 0);
-  assert.equal(E.stampLandmark(db, a, 'anchor:not-real', Date.now()).stamps.length, 0);
+  assert.equal(E.stampLandmark(db, a, 'hq', Date.now()).stamps.length, 0);
+  assert.equal(E.stampLandmark(db, a, 'not-real', Date.now()).stamps.length, 0);
   const pp = E.passport(db, a);
-  assert.ok(pp.stamps.some((s) => s.id === 'a:' + ANCHORS[1].id && s.done));
+  assert.ok(pp.stamps.some((s) => s.id === 'l:hq' && s.done && s.label === 'Business City HQ'));
+  assert.ok(!pp.stamps.some((s) => s.id.startsWith('a:')), 'no anchor stamps any more');
 });
 
 test('one free plot per founder; second needs payment', () => {
@@ -276,7 +300,7 @@ test('passport: stamps across districts, landmarks, rings and HQs make a Citizen
   const db = seedDemo(T0);
   const v = E.createUser(db, { name: 'Vik', now: T0 });
   for (const d of ['A', 'F', 'S', 'D', 'G', 'C', 'V', 'X']) E.recordDistrict(db, v.id, d, T0);
-  for (const l of ['fountain', 'stadium', 'auction', 'cityhall', 'metro']) E.stampLandmark(db, v.id, l, T0);
+  for (const l of ['hq', 'stadium', 'auction', 'cityhall', 'metro']) E.stampLandmark(db, v.id, l, T0);
   const bs = Object.values(db.buildings).slice(0, 10);
   bs.forEach((b) => E.recordVisit(db, v.id, b.id, T0));
   assert.equal(E.passport(db, v.id).citizen, false);

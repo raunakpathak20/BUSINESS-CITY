@@ -20,29 +20,31 @@ shared/   rules and data used by BOTH the browser demo and the server
 client/   the 3D world and the UI (bundled by scripts/build.mjs)
 server/   Express API, payments, SEO pages, WebSocket presence
 tests/    engine tests
-docs/     research, feature playbook, deploy guide, owner's task list
+docs/     research, feature playbook, deploy guide, owner's task list, go-live plan (GO_LIVE.md)
 ```
 
 - **One rules engine.** `shared/engine.js` holds every rule (plots, floors, quests, passport, deals, reviews, marketplace, screens, rooftop signs). `client/src/api/local.js` runs it in the browser. `server/index.js` runs it on the server. `client/src/api/remote.js` calls the server. `local.js` and `remote.js` expose the same interface. Never put a rule in the client only.
-- **Config is the control panel.** `shared/config.js` holds the city layout, districts, prices (`SKUS`), anchors (`ANCHORS`), plots, limits, screens and quests.
+- **Config is the control panel.** `shared/config.js` holds the city layout, districts, prices (`SKUS`), Business City HQ and its services (`CITY_HQ`), the garden squares (`SQUARES`), plots, limits, screens and quests.
 
 ## File map
 
 | File | What it does |
 |---|---|
-| `shared/config.js` | Layout constants (`CITY`, `WORLD_HALF`, `PARK`), `blockKind(i, j)`, `generatePlots()` (144 plots: 104 standard + 40 premium, `near` = faces an anchor), `CITY.VACANT_SHELLS`, `ANCHORS`, `areaAt(x, z)` (the place name for any point), prices, limits |
+| `shared/config.js` | Layout constants (`CITY`, `WORLD_HALF`, `PARK`), `blockKind(i, j)`, `generatePlots()` (144 plots: 104 standard + 40 premium, `near` = faces a garden square), `CITY.VACANT_SHELLS`, `CITY_HQ` (floors and services, `hqService(id)`), `SQUARES`, `areaAt(x, z)` (the place name for any point), prices, limits |
 | `shared/engine.js` | All rules. `BUILDING_FIELDS` lists what an owner may edit. `cleanScreenMsg` and `cleanRoofSign` clean the screen and billboard inputs |
 | `shared/discovery.js` | Lightweight product index, search and daily trail selection |
 | `shared/seed.js` | Fictional demo startups (`demo: true`). Used only by `SEED_DEMO=1` on the server and by tests; the browser demo starts empty |
 | `client/src/start.js` | Starts the 3D app or the accessible sample photo tour (`ui/photoTour.js`) when WebGL 2 is unavailable |
-| `client/src/main.js` | Boot, game loop (`frame()`), player and vehicle control, camera, interiors, HUD, keyboard, routes (`#product-<bid>/<pid>`, `#b-<id>`, `#b-anchor:<id>`, `#at-x_z_yaw`, `#ref-<code>`), photo mode |
-| `client/src/world/city.js` | Road grid, kerbs, sidewalks, signals, street furniture, metro, plot markers. Calls `manhattan.js` and `anchors.js` |
+| `client/src/main.js` | Boot, game loop (`frame()`), player and vehicle control, camera, interiors, HUD, keyboard, routes (`#product-<bid>/<pid>`, `#b-<id>`, `#b-city-hq`, `#at-x_z_yaw`, `#ref-<code>`), photo mode |
+| `client/src/world/city.js` | Road grid, kerbs, sidewalks, signals, street furniture, metro, plot markers, Founders Square. Calls `manhattan.js`, `cityhq.js` and `squares.js` |
 | `client/src/world/manhattan.js` | The outer ring of NYC style towers, Founders Park, the river, bridges and the far skyline |
-| `client/src/world/anchors.js` | The four anchor HQ towers and their forecourts. `anchorSummary(id)` turns an anchor into a building object for the interior and panels |
+| `client/src/world/cityhq.js` | Business City HQ, the city's own building in the middle of Founders Square: forecourt, colonnade, Welcome Hall, four twisting glass floors, the Sky Deck and the Business City mark. Also the brand: `drawMark`, `wordmarkCanvas`, `markGeometry`. `hqSummary()` gives the HQ in the shape of a building object |
+| `client/src/world/hqInterior.js` | Inside Business City HQ, five floors (`buildHQInterior(floor, opts)`): Welcome Hall (Welcome Center, city model, directory, café, live LED wall), Deals & Jobs Exchange, Pitch Hall & Auction Room, Founders Lounge, Sky Deck. Picks are `{ type: 'panel', id }` and open `openService(id)` in `main.js` |
+| `client/src/world/squares.js` | The four garden squares (Banyan, Neem, Gulmohar, Amaltas) on blocks (1,1), (4,1), (1,4), (4,4) |
 | `client/src/world/buildings.js` | Startup HQs: 11 styles, ground floors, roofs, LED screens, rooftop billboards (`roofSignTexture`) |
 | `client/src/world/facades.js` | Procedural facade textures. `scatterLights(material, share)` patches the shader so only some windows light up at night |
 | `client/src/world/screens.js` | The LED screen network. Each screen redraws only while a slide moves, at no more than 30 fps, and it never fades to black. Slides: ads, the owner's own content, custom message, city promos |
-| `client/src/world/interior.js` | Walkable interiors. Anchor HQs get a double-height "grand" lobby (`grand` flag) |
+| `client/src/world/interior.js` | Walkable startup interiors. Also exports the shared room runtime (`roomRuntime`: walking, camera, people, doors, nearest spot), `npcFactory` and the furniture helpers that `hqInterior.js` uses |
 | `client/src/world/vehicles.js` | Vehicle models, AI traffic and the player's car and scooter (`CFG` holds the handling numbers) |
 | `client/src/world/audio.js` | Engine sound (Web Audio). It can be muted, and the choice is kept in `localStorage` `bc.sound` |
 | `client/src/world/jet.js`, `flight.js`, `aircraft.js` | Jet physics, rooftop clearance, scenic tour, Sky Rings and jet model |
@@ -51,7 +53,7 @@ docs/     research, feature playbook, deploy guide, owner's task list
 | `client/src/ui/discovery.js`, `pins.js`, `icons.js` | Visitor search, guest bookmarks, product links and interactive labels |
 | `client/src/world/env.js`, `sky.js`, `people.js`, `drops.js`, `fx.js`, `avatar.js`, `geo.js`, `textures.js` | Lighting, sky, pedestrians, coin crates, effects, avatars, the `Kit` geometry merger, canvas textures |
 | `client/src/ui/map.js` | The full-screen city map and the minimap |
-| `client/src/ui/panels.js` | Every panel: HQ card, plot, anchor, editor (including the "Screen & billboard" tab), deals, passport, controls and settings (`showControls`), photo (`showPhoto`) |
+| `client/src/ui/panels.js` | Every panel: HQ card, plot, Business City HQ (`showHQ`), editor (including the "Screen & billboard" tab), deals, passport, controls and settings (`showControls`), photo (`showPhoto`) |
 | `client/index.html`, `client/styles.css`, `client/hud.css`, `client/discover.css` | Page shell and styles |
 | `server/index.js`, `server/seo.js`, `server/store.js` | API, crawlable pages, JSON store |
 
@@ -59,18 +61,19 @@ docs/     research, feature playbook, deploy guide, owner's task list
 
 - The core is 6 × 6 blocks. Block 80 m, road 20 m, pitch 100 m. The core spans ±300 m around Founders Square (0, 0).
 - `CITY.RING = 2` adds two rings of blocks around the core, so the city spans ±500 m (`WORLD_HALF`). The river runs beyond that.
-- `blockKind(i, j)` returns `plaza`, `anchor`, `plots`, `park`, `fabric` (background towers) or `outside`.
+- `blockKind(i, j)` returns `plaza`, `square`, `plots`, `park`, `fabric` (background towers) or `outside`.
 - Plots: 4 per block on the 28 core plot blocks (112) plus **Harbour Row**, the first ring row south of the core (`isHarbourRow`, j = 6, i −1 to 6: 32 plots). 144 in all. `districtAt(i, j)` gives a block's district (Harbour Row takes the district north of it). Plot ids are `p<i><j><k>`, with `w` for i = −1 (`pw60`).
-- **Premium plots** (tier id `prime`, label "Premium") face Founders Square or face an anchor HQ across the street: 40 plots. The rest are standard (one free per founder).
+- **Premium plots** (tier id `prime`, label "Premium") face Founders Square or face a garden square across the street: 40 plots. The rest are standard (one free per founder).
 - `CITY.VACANT_SHELLS` (off) would put placeholder building shells on some open plots. Off, every open plot is a lawn painted AVAILABLE with a board.
-- Anchors sit on blocks (1,1), (4,1), (1,4) and (4,4). Founders Park covers i 1–4, j −2 to −1.
+- **Business City HQ** stands at (0, 0) in the middle of Founders Square: 44 m square, 5 floors, about 55 m to the mast light, with doors on all four sides (`world.hq.doors`). The landmark id is `hq`, and walking in stamps the passport.
+- The garden squares sit on blocks (1,1), (4,1), (1,4) and (4,4). Founders Park covers i 1–4, j −2 to −1.
 - `areaAt(x, z)` names any point. The HUD, the map and photo captions all use it.
 
 ## Rendering rules
 
 - Merge static geometry with `Kit` (`geo.js`). Material buckets: `matte`, `metal`, `glass`, `glow`, `double`, `leaf`. Do not add thousands of separate meshes.
 - Facades use world-unit UVs (`facadeBox`) and one shared material per look.
-- Night windows: wrap facade materials in `scatterLights(material, share)`. It lights offices a floor section at a time, warm or cool, and fades distant windows to an even glow so they do not flicker. Tune the share per use (background towers 0.45, startup HQs 0.95, anchors 0.8) and the brightness with `userData.nightGain`.
+- Night windows: wrap facade materials in `scatterLights(material, share)`. It lights offices a floor section at a time, warm or cool, and fades distant windows to an even glow so they do not flicker. Tune the share per use (background towers 0.45, startup HQs 0.95, Business City HQ 1.6 with `look.lit` 0.9 so it reads as open late) and the brightness with `userData.nightGain`.
 - Plot holograms: only the nearest open plot shows one, and only from 30 to 75 m away near the ground. Sky Rings show only while flying.
 - Screens must stay readable. Do not add fades to black, scanlines, flicker or progress bars. Canvases are drawn at 2×.
 - Phones start in "Fast" quality. Check every change at both qualities, and keep the per-frame work light.
@@ -98,14 +101,14 @@ await page.click('#flightToggle'); // Start flying from the paused skyline.
 Debug hooks on `window.__bc`:
 - `shotCam([x, y, z], [tx, ty, tz])` fixes the camera for a screenshot. Pass `null` to release it.
 - `teleport(x, z)`, `go(buildingId)`, `setMode('walk' | 'bike' | 'car' | 'jet')`, `setTime('day' | 'night')`.
-- `app.goAnchor('nimbus', true)` walks into an anchor HQ.
+- `app.goHQ(true, floor)` walks into Business City HQ (optionally straight to a floor); `app.openService('deals')` opens a service panel.
 - `rides.state` holds speed, heading and steering. `jet.st` holds the jet's speed, heading and altitude (`st.y`; the jet sets the player's height from it).
 
 Listen for `pageerror` and console errors. A change is not done while the page throws.
 
 ## Rules you must keep
 
-- **No real company names, logos or trademarks.** The anchors (Frontier Labs, Nimbus, Haven AI, Bazaar One) and all seed startups are fictional on purpose. A real company may appear only after it has agreed in writing. Then edit its entry in `ANCHORS` (name, tagline, colours, services); the tower, forecourt, map and lobby pick it up from there.
+- **No real company names, logos or trademarks.** The demo city ships with no companies at all: only Business City's own HQ. The seed startups used by `SEED_DEMO=1` are fictional and flagged. A real company may appear only after it has agreed in writing, and then only as a startup that claims its own plot.
 - **No dark patterns.** No fake scarcity, fake timers, confirmshaming, loot boxes or paid randomness. Coins cannot be bought or cashed out. See `docs/RESEARCH.md` section C.
 - **Ads must be labelled.** Every screen ad shows that it is an ad.
 - **No secrets in the repo.** Use `.env` (see `.env.example`).
@@ -118,8 +121,7 @@ Listen for `pageerror` and console errors. A change is not done while the page t
 
 ## Ideas not built yet
 
-- Real anchor tenants (needs signed agreements; see `docs/YOUR_TASKS.md`).
-- A separate price for plots that face an anchor (the `near` flag is ready in `generatePlots`; today they share the premium price).
-- Interiors for the upper floors of anchor HQs, beyond the generic office floor.
+- A separate price for plots that face a garden square (the `near` flag is ready in `generatePlots`; today they share the premium price).
+- Live data on the HQ boards beyond names (deal counts, this week's pitch votes, auction listings).
 - Traffic that follows signals at every junction of the outer ring.
 - A light mode for the map, and the map on the server-rendered `/city` page.

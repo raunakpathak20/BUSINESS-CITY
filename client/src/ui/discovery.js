@@ -4,7 +4,6 @@ import { DISTRICTS, STATUSES } from '../../../shared/config.js';
 import { searchCity } from '../../../shared/discovery.js';
 import { $, $$, h, closePanel, copy, openPanel, toast, modal } from './dom.js';
 import { icon } from './icons.js';
-import { showService } from './panels.js';
 
 const filters = [['', 'All businesses'], ['deals', 'With deals'], ['hiring', 'Hiring'],
   ['raising', 'Raising'], ['forsale', 'For sale'], ['acquiring', 'Acquiring']];
@@ -96,7 +95,7 @@ export function createDiscovery(app) {
           ${photo ? `<img src="${h(photo)}" loading="lazy" alt="">` : `<i class="tile" style="--a:${h(b.accent)}">${icon(b.category || 'bag', 23)}</i>`}
           <span><small>${h(b.name)} ${sample(b)}</small><b>${h(p.name)}</b>
           <strong>${h(p.price || 'View details')}</strong>${p.badge ? `<small> · ${h(p.badge)}</small>` : ''}</span>
-        </button>${b.anchor ? '' : saveButton(b, p)}</div>`;
+        </button>${b.hq ? '' : saveButton(b, p)}</div>`;
     }).join('');
     $$('[data-item]', root).forEach(row => {
       const p = items[row.dataset.item], b = owner || business(p.bid);
@@ -106,7 +105,7 @@ export function createDiscovery(app) {
         else itemRows(root, items, back, owner);
       });
       $('.productRow', row).onclick = async () => {
-        if (b.anchor) return showService(app, b, p.id);
+        if (b.hq) return app.openService(p.panel);
         try {
           const full = owner || await app.api.building(p.bid);
           if (row.isConnected) product(full, p.id, back);
@@ -173,7 +172,7 @@ export function createDiscovery(app) {
     });
   }
   function showcase(b) {
-    openPanel(b.name, `<p class="muted">${b.anchor ? 'Services' : 'Shop'} · ${b.products.length} ${sample(b)}</p>
+    openPanel(b.name, `<p class="muted">${b.hq ? 'Services' : 'Shop'} · ${b.products.length} ${sample(b)}</p>
       ${b.products.length ? '' : '<p>This HQ has no products on display yet.</p>'}
       <div id="stock"></div>`, root => itemRows($('#stock', root), b.products, () => showcase(b), b));
   }

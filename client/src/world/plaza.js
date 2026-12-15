@@ -1,20 +1,14 @@
 // The square is a pedestrian interchange. Keep the four axial paths open
-// between the fountain, rapid transit, landmarks and surrounding streets.
+// between Business City HQ, rapid transit, landmarks and surrounding streets.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Kit, rng } from './geo.js';
 import { labelTexture } from './textures.js';
 
 const dark = '#1d3646', wood = '#9c5f32', stone = '#c3b69c', gold = '#ca9653';
-const circle = Math.PI * 2;
 
 export function publicGarden(scene, k, kerb, trees, colliders, picks) {
   const r = rng('public garden');
-  // Paved paths, inlaid rings around the basin and lawn parterres.
-  for (const [inner, outer, color] of [[10.1,11.5,'#826e56'],[11.5,12.1,'#ebd9ad'],
-    [14.2,16.1,'#867f74'],[18,18.25,'#ede4d3'],[19.25,20.2,'#948970']]) {
-    k.add(new THREE.RingGeometry(inner,outer,80),color,'matte',{y:kerb+.064,rx:-Math.PI/2});
-  }
+  // Paved paths and lawn parterres around the HQ forecourt.
   const bed = (x,z,w,d,s) => {
     k.box(w+.56,.29,d+.56,stone,{x,y:kerb+.14,z});
     k.box(w,.22,d,'#537c43',{x,y:kerb+.23,z},'leaf');
@@ -52,8 +46,8 @@ export function publicGarden(scene, k, kerb, trees, colliders, picks) {
   // A waterfront-style promenade beside the metro. Alternating canvas shades
   // make the three public kiosks recognisable from the air.
   const stalls = [];
-  for (const [name, id, color, x] of [['MARKET','products','#187d78',-24],['CITY DEALS','deals','#c76431',-34],['CAREERS','jobs','#3952a1',-44]]) {
-    const z = 22.9, front = 1;
+  for (const [name, id, color, x] of [['MARKET','products','#187d78',-37],['CITY DEALS','deals','#c76431',-47],['CAREERS','jobs','#3952a1',-57]]) {
+    const z = 24.2, front = 1;
     const booth = new Kit();
     booth.box(7.5,.22,4.8,'#a59984',{y:.11});
     booth.box(6.6,3.65,2.92,dark,{y:2,z:-.76});
@@ -83,7 +77,7 @@ export function publicGarden(scene, k, kerb, trees, colliders, picks) {
     colliders.push({x,z,hw:3.74,hd:2.31,h:4.9});
     stalls.push({x,z:z+front*3.1,pick});
   }
-  for (const x of [32,48,64]) {
+  for (const x of [40,54,68]) {
     for (const z of [29,74]) {
       // Wooden pergolas, with table seating underneath.
       for (const dx of [-5,5]) for (const dz of [-2.1,2.1]) {
@@ -104,51 +98,6 @@ export function publicGarden(scene, k, kerb, trees, colliders, picks) {
     }
   }
   return stalls;
-}
-
-export function fountain(group, k, anim) {
-  k.cyl(10.4,10.64,.24,64,stone,{y:.12});
-  k.cyl(10.02,10.32,.34,64,'#447687',{y:.4});
-  k.add(new THREE.TorusGeometry(9.94,.39,8,80),stone,'matte',{rx:Math.PI/2,y:.69});
-  k.add(new THREE.TorusGeometry(9.56,.051,5,80),'#9bfbef','glow',{rx:Math.PI/2,y:.78});
-  const water=new THREE.Mesh(new THREE.CircleGeometry(9.68,80).rotateX(-Math.PI/2),
-    new THREE.MeshStandardMaterial({color:0x1eabb5,emissive:0x0b5867,emissiveIntensity:.42,roughness:.18,metalness:.18}));
-  water.position.y=.765;group.add(water);
-  k.cyl(2.78,3.45,1.86,48,'#415865',{y:.98});
-  k.cyl(2.9,2.9,.175,48,gold,{y:1.92},'metal');
-  // An open, twisting bronze sculpture rather than a solid needle.
-  for(let i=0;i<3;i++){
-    const a=i*circle/3;
-    const path = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(1.74*Math.cos(a),1.97,1.74*Math.sin(a)),
-      new THREE.Vector3(1.25*Math.cos(a+1.2),5.4,1.25*Math.sin(a+1.2)),
-      new THREE.Vector3(2.93*Math.cos(a+1.9),9.1,2.93*Math.sin(a+1.9)),
-      new THREE.Vector3(.18*Math.cos(a),13.1,.18*Math.sin(a)),
-    ]);
-    k.add(new THREE.TubeGeometry(path,30,.31,8,false),'#d7a552','metal');
-  }
-  k.sphere(1.5,'#ffce72',{y:14.56},'metal',28,14);
-  k.add(new THREE.TorusGeometry(1.94,.075,7,48),'#fff0c7','glow',{y:14.56,rx:1.13});
-  // Parabolic jets meet a fixed water level. Scale their height together in
-  // two batches so the streams keep touching the nozzles and the pool.
-  const jetMat=new THREE.MeshBasicMaterial({color:0xc7fbff,transparent:true,opacity:.72,depthWrite:false});
-  for(let j=0;j<2;j++){
-    const streams=[];
-    for(let i=0;i<16;i++){
-      const a=(i*2+j)*circle/32, c=Math.cos(a), s=Math.sin(a);
-      const pts=[];
-      for(let b=0;b<=16;b++){
-        const t=b/16,d=8.9-(j?4.9:3.84)*t;
-        pts.push(new THREE.Vector3(c*d,(j?20:12)*t*(1-t),s*d));
-      }
-      streams.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),16,.078,5,false));
-      k.add(new THREE.TorusGeometry(.36,.038,4,16),'#d4fbfd','glow',{x:c*(j?4:5.06),z:s*(j?4:5.06),y:.785,rx:Math.PI/2});
-    }
-    const jets = new THREE.Mesh(mergeGeometries(streams),jetMat);
-    streams.forEach(g=>g.dispose());
-    jets.position.y=.77; group.add(jets);
-    anim.push((dt,t)=>{jets.scale.y=.95+.16*Math.sin(t*1.56+j*Math.PI);});
-  }
 }
 
 // Detail every elevation. The rear faces of these civic buildings are often

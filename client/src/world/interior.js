@@ -11,8 +11,7 @@ import { Kit, KIT_MATS, rng, shade } from './geo.js';
 import { productCardTexture, logoTexture } from './textures.js';
 import { makeAvatar, setPose, animateAvatar } from './avatar.js';
 import { vehicleModel } from './vehicles.js';
-import { withLook, ANCHORS } from '../../../shared/config.js';
-import { wordmarkCanvas, directoryTexture } from './anchors.js';
+import { withLook } from '../../../shared/config.js';
 
 export const ROOM = { W: 26, D: 26 };
 const W = ROOM.W, D = ROOM.D;
@@ -146,6 +145,10 @@ function viewTex(seed, high, night) {
     }
   };
   if (high) {
+    // haze below the horizon first: the towers do not cover it all, and an unpainted canvas is black
+    const haze = g.createLinearGradient(0, hz, 0, Hc);
+    haze.addColorStop(0, night ? '#1d2a48' : '#dfe6ea'); haze.addColorStop(1, night ? '#14181f' : '#a9adb0');
+    g.fillStyle = haze; g.fillRect(0, hz, Wc, Hc - hz);
     towers(0, hz + 30, 60, 300, 40, 120, 0.45);
     towers(0, Hc * 0.95, 40, 260, 80, 200, 0.15);
     g.fillStyle = night ? '#1c1d22' : '#8d8f91'; g.fillRect(0, Hc * 0.95, Wc, Hc * 0.05);
@@ -181,7 +184,7 @@ function boardCanvas(b) {
     g.strokeStyle = 'rgba(255,255,255,.13)'; g.lineWidth = 4; g.stroke();
   }
   g.textAlign = 'center';
-  const title = b.anchor ? 'HQ services' : b.name;
+  const title = b.name;
   g.fillStyle = '#f4fbff'; g.font = '750 153px Inter, sans-serif';
   const fontSize = Math.min(153, Math.floor(153 * 1420 / Math.max(1, g.measureText(title).width)));
   g.font = `750 ${Math.max(62,fontSize)}px Inter, sans-serif`;
@@ -201,7 +204,7 @@ function labelCard(p, b) {
   g.font = '600 47px Inter, sans-serif'; g.fillStyle = '#83edcf';
   g.fillText(fitText(g,p.price || 'View details',630),36,150);
   g.font = '500 29px Inter, sans-serif'; g.fillStyle = '#c8d9e3';
-  g.fillText(b.anchor ? 'Explore service' : 'View product',36,205);
+  g.fillText('View product',36,205);
   return tex(c);
 }
 
@@ -419,9 +422,7 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
   const r = rng(b.id + ':' + floor);
   const kind = KIND[b.category] || 'office';
   const ground = floor === 1;
-  const anchor = b.anchor ? ANCHORS.find((a) => a.id === b.anchor) : null;
-  const grand = !!anchor && ground; // anchor HQs get a double-height lobby
-  const H = grand ? 9 : ground ? 6 : 4.2;
+  const H = ground ? 6 : 4.2;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(night > 0.5 ? 0x0b1020 : 0xdfe9f2);
   if (renderer && quality === 'high') { scene.environment = envFor(renderer); scene.environmentIntensity = .37; }
@@ -432,6 +433,7 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
   const spin = [];        // objects that turn
   const disposables = [];
   const k = new Kit();
+  const npc = npcFactory(scene, npcs, r, b.accent);
   const solid = (x, z, w, d) => boxes.push({ x, z, hw: w / 2, hd: d / 2 });
   const pickable = (obj, pick, label, x, z) => {
     obj.traverse((m) => { if (m.isMesh) { m.userData.pick = pick; picks.push(m); } });
@@ -455,14 +457,14 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
   scene.add(sun, sun.target);
   for (const [x, z] of [[-4.3, -8.4], [4.3, -8.4], [-8.4, 3.6], [7.9, 3.6], [0, 1.9]]) {
     const top = x ? H - .78 : ground ? H - 1.8 : H - .56;
-    const pl = new THREE.PointLight(0xffdfb4, (grand ? 98 : ground ? 36 : 17) * (.85 + night*.55), grand ? 18 : 13, 2);
+    const pl = new THREE.PointLight(0xffdfb4, (ground ? 36 : 17) * (.85 + night*.55), 13, 2);
     pl.position.set(x,top,z); scene.add(pl);
   }
 
   // ----- Shell: floor, walls, ceiling -----
   const floorKind = !ground && kind === 'office' ? 'carpet'
     : ['cafe', 'retail', 'studio'].includes(kind) ? 'wood'
-    : grand || kind === 'office' || kind === 'beauty' ? 'marble' : FLOOR_OF[b.template] || 'terrazzo';
+    : kind === 'office' || kind === 'beauty' ? 'marble' : FLOOR_OF[b.template] || 'terrazzo';
   const roughF = { marble: .29, terrazzo: .26, concrete: 0.32, wood: 0.38, dark: 0.26, carpet: 0.95 }[floorKind];
   const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(W, D), std({ map: floorTex(floorKind), roughness: roughF, metalness: 0.0 }));
   floorMesh.rotation.x = -Math.PI / 2; floorMesh.receiveShadow = true; scene.add(floorMesh);
@@ -479,7 +481,7 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
   k.box(W, 0.1, 0.03, '#2a2a2a', { x: 0, y: 0.05, z: -D / 2 + 0.015 });
   k.box(0.03, 0.1, D, '#2a2a2a', { x: -W / 2 + 0.015, y: 0.05, z: 0 });
   if (!rightGlass) k.box(0.03, 0.1, D, '#2a2a2a', { x: W / 2 - 0.015, y: 0.05, z: 0 });
-  architecturalLighting(k,H,ground,grand,b.template === 'arcade',b.accent);
+  architecturalLighting(k,H,ground,false,b.template === 'arcade',b.accent);
   for (const x of [-6.5,6.5]) for (const z of [-6.5,6.5]) {
     column(k,x,z,H,b.template === 'arcade',b.accent); solid(x,z,.89,.89);
   }
@@ -493,7 +495,7 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
       k.box(.12,H-.42,.105,'#765a45',{ x:s*12.92,y:H/2,z });
       k.box(.035,H-.6,.04,'#ffe5ba',{ x:s*12.84,y:H/2,z },'glow');
     }
-    if (ground && !grand) {
+    if (ground) {
       for (let i=0;i<5;i++) k.box(.15,4.5,.18,'#503522',{x:s*(5.84+i*.24),y:2.25,z:-12.85});
     }
   }
@@ -602,12 +604,7 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
 
   // ----- Right side: jobs screen, perk kiosk, website totem, data room -----
   const jobsX = ground ? W / 2 - .115 : W / 2 - 3;
-  if (grand) {
-    const sv = plane(2.6, 3.9, basic(directoryTexture(anchor, 0)));
-    sv.rotation.y = -Math.PI / 2; sv.position.set(W / 2 - .12, 2.6, -7.5); scene.add(sv);
-    k.box(0.06, 4.02, 2.72, '#0d0d0d', { x: W / 2 - 0.03, y: 2.6, z: -7.5 }, 'metal');
-    pickable(sv, { type: 'board' }, 'See all services in this HQ', W / 2 - 1.6, -7.5);
-  } else if (ground) {
+  if (ground) {
     const jt = b.jobs.length ? b.jobs.slice(0, 5).map((j) => `• ${j.title}${j.type ? ' (' + j.type + ')' : ''}`).join('   ') : 'No open roles right now. Follow us to hear first.';
     const jobs = plane(3.4, 1.9, basic(plaqueTex(b.jobs.length ? "We're hiring" : 'Careers', jt, '#2f6bff', true)));
     jobs.rotation.y = -Math.PI / 2; jobs.position.set(jobsX, 2.2, -7.5); scene.add(jobs);
@@ -793,7 +790,7 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
       card.position.set(0,1.612,.049); g.add(card);
     }
     scene.add(g); solid(x,z,1.85,1.27);
-    pickable(g,{ type:'product',id:p.id },`${b.anchor ? 'Explore' : 'View product'} · ${p.name}`,
+    pickable(g,{ type:'product',id:p.id },`View product · ${p.name}`,
       x + Math.sin(ry)*1.4, z + Math.cos(ry)*1.4);
     if (quality === 'high' && i < 3) {
       const sp = new THREE.SpotLight(0xffedcb, ground ? 27 : 13, 10, .39, .79, 1.65);
@@ -832,50 +829,51 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
   npc({ x: -1.8, z: 2.24, ry: -1.94, pose: 'walk', path: [[-1.8, 2.24], [-1.75, -5.8], [-4.68, -5.8], [-4.82, 1.62]] });
   if (productsHere.length > 1) npc({ x: 4.48, z: 3.8, ry: -2.74, pose: 'walk', path: [[4.48, 3.8], [2.34, 2.4], [2.04, 5.6], [4.59, 6.8]] });
 
-  if (grand) {
-    // the company name, big, above the board, on a dark band
-    const wm = wordmarkCanvas(anchor, 1536, 288, true);
-    const wmT = tex(wm); const wmW = 10.35, wmH = wmW * 288 / 1536;
-    const wmP = plane(wmW, wmH, basic(wmT)); wmP.position.set(0, 7.1, -D / 2 + .11); scene.add(wmP);
-    k.box(wmW + 0.3, wmH + 0.3, 0.06, '#0d0f12', { x: 0, y: 7.1, z: -D / 2 + 0.035 }, 'metal');
-    k.cyl(1.45, 1.5, 0.46, 40, '#e9e5dd', { x: 0, y: 0.23, z: 4.6 });
-    k.cyl(1.2, 1.2, 0.5, 40, '#3c2e22', { x: 0, y: 0.48, z: 4.6 });
-    for (let i=0;i<7;i++) {
-      const a=i*2*Math.PI/7;
-      plant(k,Math.cos(a)*.81,4.6+Math.sin(a)*.81,.67,'#2d3926');
-    }
-    plant(k,0,4.6,.78,'#243822');
-    solid(0, 4.6, 3, 3);
-    npc({ x: 1.45, z: 4.6, ry: Math.PI / 2, pose: 'sit' }); npc({ x: -1.45, z: 4.6, ry: -Math.PI / 2, pose: 'sit' });
-    // accent light lines in the ceiling, running to the back wall
-    for (const x of [-4.8, 4.8]) k.box(0.08, 0.04, D - 4, anchor.accent === '#111111' ? '#ffffff' : anchor.accent, { x, y: H - 0.04, z: 0 }, 'glow');
-    // a staff host at the services wall
-    npc({ x: W / 2 - 2, z: -5.6, ry: -Math.PI / 2, pose: 'walk', staff: true });
-  }
-
-  floorFinish(floorMesh.material.map, W, boxes, ground, grand, night, quality);
+  floorFinish(floorMesh.material.map, W, boxes, ground, false, night, quality);
   const furniture = k.build({ shadow: quality === 'high', receive: true });
   scene.add(furniture);
 
-  // ----- People -----
-  function npc({ x, z, ry = 0, pose = 'walk', path = null, staff = false }) {
-    const av = makeAvatar({ backpack: !staff && pose === 'walk', body: staff ? (r() < 0.5 ? '#111111' : b.accent) : SHIRT[Math.floor(r() * SHIRT.length)], head: SKIN[Math.floor(r() * SKIN.length)] });
+  const rt = roomRuntime({ scene, W, D, H, boxes, spots, npcs, spin, doors, loaders, sun, disposables, picks, floorMesh, r, avatar,
+    spawn: ground ? { x: 0, z: 6.98, ry: Math.PI } : { x: -4, z: 7.15, ry: Math.PI }, pitch: ground ? .135 : .189 });
+  // Walk up to a display and switch to a close first-person view.
+  rt.view.focusProduct = (pid) => {
+    const index = productsHere.findIndex(p => p.id === pid);
+    if (index < 0) return false;
+    const [x,z,angle] = prodSpots[index];
+    for (const d of [2.34,2,1.64]) {
+      const px = x + Math.sin(angle)*d, pz = z + Math.cos(angle)*d;
+      if (!rt.free(px,pz)) continue;
+      rt.standAt(px, pz, angle + Math.PI);
+      Object.assign(rt.cam,{ yaw:angle, pitch:.165, dist:.83 });
+      rt.placeCamera(0); return true;
+    }
+    return false;
+  };
+  return rt.view;
+}
+
+// People who walk a path, sit or work at a desk. Returns npc({ x, z, ry, pose, path, staff }).
+export function npcFactory(scene, npcs, r, accent) {
+  return function npc({ x, z, ry = 0, pose = 'walk', path = null, staff = false }) {
+    const av = makeAvatar({ backpack: !staff && pose === 'walk', body: staff ? (r() < 0.5 ? '#111111' : accent) : SHIRT[Math.floor(r() * SHIRT.length)], head: SKIN[Math.floor(r() * SKIN.length)] });
     av.position.set(x, 0, z); av.rotation.y = ry;
     if (r() < 0.6) av.userData.bag.visible = false;
     av.userData.pantsMat.color.set(['#2b3440', '#1d1d1d', '#5a4a3a', '#2f3b55', '#d8cfc0'][Math.floor(r() * 5)]);
     if (pose !== 'walk') setPose(av, pose);
     scene.add(av);
     npcs.push({ av, path, i: 0, wait: r() * 3, pose });
-  }
+    return av;
+  };
+}
 
-  // ----- The visitor (you) -----
+// The walking visitor, the third-person camera that stays inside the room, people on their paths,
+// doors that slide open, and the nearest thing you can use. Shared by every interior.
+// W, D: room size (the room is centred on 0, 0); H: ceiling height; the glass front is at z = D / 2.
+export function roomRuntime({ scene, W, D, H, boxes, spots, npcs, spin = [], doors = [], ticks = [], loaders = [], sun, disposables = [], picks, floorMesh, r, avatar = {}, spawn, pitch = .135, camDist = 5.5 }) {
   const me = makeAvatar(avatar);
-  const spawn = ground ? { x: 0, z: 6.98, ry: Math.PI } : { x: -4, z: 7.15, ry: Math.PI };
   me.position.set(spawn.x, 0, spawn.z); me.rotation.y = spawn.ry; scene.add(me);
-
-  // ----- Camera (third person, stays inside the room) -----
   const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 260);
-  const cam = { yaw: 0, pitch: grand ? .056 : ground ? .135 : .189, dist: 5.5 };
+  const cam = { yaw: spawn.yaw ?? 0, pitch, dist: camDist };
   let walkTo = null, speed = 0, nearest = null;
 
   const free = (x, z, rr = 0.32) => {
@@ -900,25 +898,11 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
     camera.lookAt(target);
     me.visible = cam.dist > 1.1;
   }
-  function focusProduct(pid) {
-    const index = productsHere.findIndex(p => p.id === pid);
-    if (index < 0) return false;
-    const [x,z,angle] = prodSpots[index];
-    // Walk up to the display and switch to a close first-person view.
-    for (const d of [2.34,2,1.64]) {
-      const px = x + Math.sin(angle)*d, pz = z + Math.cos(angle)*d;
-      if (!free(px,pz)) continue;
-      walkTo = null; me.position.set(px,0,pz); me.rotation.y = angle + Math.PI;
-      Object.assign(cam,{ yaw:angle, pitch:.165, dist:.83 });
-      placeCamera(0); return true;
-    }
-    return false;
-  }
   placeCamera(0);
 
   const tmp = new THREE.Vector3();
-  return {
-    scene, camera, picks, floorMesh, focusProduct, height: H,
+  const view = {
+    scene, camera, picks, floorMesh, height: H, focusProduct: () => false,
     get nearest() { return nearest; },
     walkTo(p) { walkTo = { x: p.x, z: p.z }; },
     look(dx, dy) { cam.yaw += dx; cam.pitch = Math.max(-0.35, Math.min(1.1, cam.pitch + dy)); },
@@ -962,16 +946,21 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
         } else animateAvatar(n.av, 0, dt);
       }
       for (const s of spin) s.o.rotation.y += s.v * dt;
+      for (const f of ticks) f(dt, t);
       // nearest thing you can use
-      let best = null, bd = 1.9;
-      for (const s of spots) { const d = Math.hypot(s.x - me.position.x, s.z - me.position.z); if (d < bd) { bd = d; best = s; } }
+      // (a spot may set its own reach `r`; the default is 1.9 m)
+      let best = null, bs = Infinity;
+      for (const s of spots) {
+        const d = Math.hypot(s.x - me.position.x, s.z - me.position.z), reach = s.r || 1.9;
+        if (d < reach && d - reach < bs) { bs = d - reach; best = s; }
+      }
       nearest = best;
       placeCamera(dt);
     },
     resize(aspect) { camera.aspect = aspect; camera.updateProjectionMatrix(); },
     avatar: me,
     dispose() {
-      sun.shadow.dispose();
+      sun?.shadow?.dispose();
       for (const im of loaders) im.onload = null;
       scene.traverse((o) => {
         if ((o.isMesh || o.isSprite) && !o.userData.keep) {
@@ -982,6 +971,10 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
       });
       for (const d of disposables) d.dispose?.();
     },
+  };
+  return {
+    me, cam, free, placeCamera, view,
+    standAt(x, z, ry) { walkTo = null; me.position.set(x, 0, z); me.rotation.y = ry; },
   };
 }
 
@@ -1013,3 +1006,7 @@ function productSpots(n, ground, kind) {
   }
   return out.slice(0,n);
 }
+
+// Shared with hqInterior.js (Business City HQ).
+export { cv, tex, noise, fitText, wrap, floorTex, wallTex, viewTex, signTex, plaqueTex, at, BX, CY, sofa, chair, officeChair, table, roundTable,
+  desk, plant, tallPlant, shelf, counter, rug, floorLamp, pendant, espresso, pastryCase, envFor };

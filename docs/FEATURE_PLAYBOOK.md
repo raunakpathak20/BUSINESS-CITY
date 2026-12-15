@@ -31,14 +31,14 @@ Two-sided platforms die if one side is empty [31][32]. So **visitors get their o
 
 ## 1. City layout: districts, plaza and landmarks
 - **For:** everyone. **Job:** make a huge space understandable in 10 seconds.
-- **How:** a 6×6 grid; the 2×2 centre is Founders Square (fountain, Pitch Stadium, Auction House, City Hall, Metro). Eight coloured districts by industry. A river marks the city edge. A minimap and the Metro give fast travel.
+- **How:** a 6×6 grid; the 2×2 centre is Founders Square (Business City HQ in the middle, Pitch Stadium, Auction House, City Hall, Metro). Eight coloured districts by industry. A river marks the city edge. A minimap and the Metro give fast travel.
 - **Psychology:** Lynch's legible city [1]; similar startups together means visitors who like one find the next (mere exposure [26]).
 - **Abuse:** not applicable.
 - **Metric:** % of sessions that visit 2+ districts.
 
 ## 2. Free plot and two free floors
 - **For:** founders. **Job:** remove every barrier to the first yes.
-- **How:** one free standard plot per founder (enforced by account, and on the server by email). Premium plots (facing Founders Square or an anchor HQ) are always paid.
+- **How:** one free standard plot per founder (enforced by account, and on the server by email). Premium plots (facing Founders Square or a garden square) are always paid.
 - **Psychology:** zero-price effect [2]; foot-in-the-door [20]; ownership [4][5].
 - **Abuse:** one free plot per account; in production add a domain-email or phone OTP (see `YOUR_TASKS.md`). Idle plots are released (feature 20).
 - **Metric:** visitor→claim rate; time to claim.
@@ -69,7 +69,7 @@ Two-sided platforms die if one side is empty [31][32]. So **visitors get their o
 - **Metric:** % of complete HQs that buy floors; average revenue per paying founder.
 
 ## 7. Premium plots and extra plots
-- **How:** 144 plots in all: 104 standard and 40 premium. Premium plots face Founders Square or an anchor HQ (₹4,999/30 days); extra standard plots ₹1,999/30 days. A paid plot is released 7 days after expiry.
+- **How:** 144 plots in all: 104 standard and 40 premium. Premium plots face Founders Square or a garden square (₹4,999/30 days); extra standard plots ₹1,999/30 days. A paid plot is released 7 days after expiry.
 - **Psychology:** location value is intuitive, like real estate; anchoring [12].
 - **Metric:** premium occupancy.
 
@@ -219,11 +219,11 @@ Two-sided platforms die if one side is empty [31][32]. So **visitors get their o
 - **Psychology:** legibility and landmarks [61]; less clutter [62]; place illusion [47].
 - **Metric:** time in the city per visit; share of visitors who leave Founders Square.
 
-## 38. Anchor HQs and plots next door
-- **How:** four large anchor towers (Frontier Labs, Nimbus, Haven AI, Bazaar One; fictional until real companies sign). Each has a forecourt, a services directory and a double-height lobby with its services on show. 32 plots are flagged "Next to X HQ" on the street, in the plot card and on the map.
-- **Psychology / economics:** the anchor-store effect [59][60].
-- **Abuse protection:** no real names or logos without a signed agreement. To add a real tenant, edit `ANCHORS` in `shared/config.js`.
-- **Metric:** claim rate of near-anchor plots compared with the others; visits per anchor.
+## 38. Business City HQ and the garden squares
+- **How:** the city's own building stands in the middle of Founders Square, the biggest in the startup district: a colonnaded Welcome Hall, four glass floors that turn 5° each, a roof Sky Deck and the Business City mark on top. Inside, five floors hold the city's services: Welcome Center (claim a plot), a live scale model of the city, the Startup Directory, the Deals & Jobs Exchange, the Pitch Hall and Auction Room, the Founders Lounge (passport, quests, City Ledger) and the Sky Deck (Skyline ranking, City Lookout). Every service opens the same panel as the menu, so nothing is hidden behind the building. The four former anchor blocks are now garden squares; the 32 plots that face them are premium.
+- **Psychology / economics:** a clear landmark and a single front door for newcomers [61]; the anchor effect of a busy central building [59][60]; third places [25].
+- **Abuse protection:** no company names or logos anywhere in the shipped city.
+- **Metric:** share of first sessions that enter the HQ; claims started at the Welcome Center; claim rate of square-facing plots compared with the others.
 
 ## 39. Clear plots, steady screens, rooftop billboards
 - **How:** empty plots are lawns marked AVAILABLE (gold for premium) with an availability board; the hologram shows only near the plot. LED screens redraw only while a slide moves, never fade to black, and are drawn at 2× resolution. Owners can set their own message (title, text, colours) on their screen, and put a billboard with their logo and name on the roof, from Edit HQ > Screen & billboard.
@@ -231,7 +231,7 @@ Two-sided platforms die if one side is empty [31][32]. So **visitors get their o
 - **Metric:** share of HQs with a custom screen or roof sign; screen ad bookings.
 
 ## 40. City map
-- **How:** M or the Map button. Shows you, every street name, districts, the park, the river, anchors, open plots (green, premium gold), HQs, deals and coin crates. Zoom, pan, search, and click a place to see it or go there. The info line states the city size and how many plots are open.
+- **How:** M or the Map button. Shows you, every street name, districts, the park, the river, Business City HQ, the garden squares, open plots (green, premium gold), HQs, deals and coin crates. Zoom, pan, search, and click a place to see it or go there. The info line states the city size and how many plots are open.
 - **Psychology:** legibility [61]; real numbers, not fake scarcity [42].
 
 ## 41. Driving feel, controls and settings

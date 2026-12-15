@@ -1,9 +1,9 @@
 // The city map: a full-screen map (M key, or click the minimap) and the minimap itself, drawn
 // from the same layers. It answers "where am I, how big is this city, and where can I go?":
 // a you-are-here arrow with your heading, districts and street names, every HQ, the open plots,
-// the anchor HQs, the park and the river, a scale bar and a north arrow. Click anything to see
+// Business City HQ, the garden squares, the park and the river, a scale bar and a north arrow. Click anything to see
 // what it is and travel there.
-import { CITY, WORLD_HALF, PARK, ANCHORS, DISTRICTS, DISTRICT_MAP, LANDMARKS, blockKind, blockCenter, areaAt, districtAt } from '../../../shared/config.js';
+import { CITY, CITY_HQ, WORLD_HALF, PARK, SQUARES, DISTRICTS, DISTRICT_MAP, LANDMARKS, blockKind, blockCenter, areaAt, districtAt } from '../../../shared/config.js';
 import { roads, colliders, EW, NS } from '../world/city.js';
 import { $, $$, h } from './dom.js';
 
@@ -39,9 +39,18 @@ function baseLayer(world) {
   for (let j = -CITY.RING; j < CITY.N + CITY.RING; j++) for (let i = -CITY.RING; i < CITY.N + CITY.RING; i++) {
     const k = blockKind(i, j), c = blockCenter(i, j);
     if (k === 'park' || k === 'plaza' || k === 'outside') continue;
+    if (k === 'square') { // a garden square: lawn, paths and a round fountain plaza
+      rect(c.x - B / 2, c.z - B / 2, c.x + B / 2, c.z + B / 2, COL.block);
+      rect(c.x - 34, c.z - 34, c.x + 34, c.z + 34, COL.park);
+      g.strokeStyle = '#e9e2cf'; g.lineWidth = L(3);
+      g.beginPath(); g.moveTo(X(c.x - 32), X(c.z - 32)); g.lineTo(X(c.x + 32), X(c.z + 32)); g.moveTo(X(c.x + 32), X(c.z - 32)); g.lineTo(X(c.x - 32), X(c.z + 32));
+      g.moveTo(X(c.x), X(c.z - 34)); g.lineTo(X(c.x), X(c.z + 34)); g.moveTo(X(c.x - 34), X(c.z)); g.lineTo(X(c.x + 34), X(c.z)); g.stroke();
+      g.fillStyle = '#e9e2cf'; g.beginPath(); g.arc(X(c.x), X(c.z), L(10), 0, 7); g.fill();
+      g.fillStyle = COL.water; g.beginPath(); g.arc(X(c.x), X(c.z), L(4), 0, 7); g.fill();
+      continue;
+    }
     rect(c.x - B / 2, c.z - B / 2, c.x + B / 2, c.z + B / 2, COL.block);
     if (k === 'plots') { g.globalAlpha = 0.16; rect(c.x - B / 2, c.z - B / 2, c.x + B / 2, c.z + B / 2, DISTRICTS[districtAt(i, j)].color); g.globalAlpha = 1; }
-    if (k === 'anchor') { const a = ANCHORS.find((x) => x.block[0] === i && x.block[1] === j); g.globalAlpha = 0.22; rect(c.x - B / 2, c.z - B / 2, c.x + B / 2, c.z + B / 2, a.accent === '#111111' ? '#555555' : a.accent); g.globalAlpha = 1; }
   }
   // Founders Square
   const p0 = blockCenter(2, 2), p1 = blockCenter(3, 3);
@@ -57,7 +66,7 @@ function baseLayer(world) {
     for (const f of [-0.25, 0.25]) { g.beginPath(); g.moveTo(X(cx + f * pw), X(pk.z0 + 5)); g.lineTo(X(cx + f * pw), X(pk.z1 - 5)); g.stroke(); }
     if (pk.lake) { g.fillStyle = COL.water; g.beginPath(); g.ellipse(X(pk.lake.x), X(pk.lake.z), L(pk.lake.rx), L(pk.lake.rz), 0, 0, Math.PI * 2); g.fill(); }
   }
-  // building footprints (the Manhattan ring and the anchor towers)
+  // building footprints (the Manhattan ring; Business City HQ is drawn on top, below)
   for (const c of colliders) {
     if (!c.h || c.hw < 4) continue;
     g.fillStyle = c.h > 120 ? COL.bldTall : COL.bld;
@@ -75,7 +84,7 @@ function baseLayer(world) {
   return base;
 }
 
-export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, showPlot, showHq, showAnchor, showLandmark, drops }) {
+export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, showPlot, showHq, showHQ, drops }) {
   const layers = { plots: true, names: true, crates: true, streets: true };
   const byId = new Map(plots.map((p) => [p.id, p]));
   const hqAt = () => app.city.buildings.map((b) => ({ b, p: byId.get(b.plotId) })).filter((x) => x.p);
@@ -105,12 +114,15 @@ export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, sh
       g.strokeStyle = '#ffffff'; g.lineWidth = 1.5; g.strokeRect(x, y, w, w);
       if (b.deal && layers.crates && full) { g.fillStyle = '#00a37a'; g.beginPath(); g.arc(x + w, y, Math.max(3, s * 2.4), 0, 7); g.fill(); }
     }
-    // anchors
-    for (const a of world.anchors) {
-      const w = a.half * 2 * s;
-      g.fillStyle = a.def.accent === '#111111' ? '#222222' : a.def.accent; g.fillRect(X(a.x) - w / 2, Y(a.z) - w / 2, w, w);
-      g.fillStyle = '#ffffff'; g.font = `800 ${Math.max(9, Math.min(22, 9 * s))}px Inter, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(a.def.name[0], X(a.x), Y(a.z) + 1);
+    // Business City HQ: the forecourt, then the building in the city's colours
+    const hq = world.hq;
+    if (hq) {
+      const f = 31 * 2 * s, w = hq.half * 2 * s;
+      g.fillStyle = '#e4ddd0'; g.fillRect(X(hq.x) - f / 2, Y(hq.z) - f / 2, f, f);
+      g.fillStyle = CITY_HQ.ink; g.fillRect(X(hq.x) - w / 2, Y(hq.z) - w / 2, w, w);
+      g.strokeStyle = CITY_HQ.accent; g.lineWidth = Math.max(1.5, s * 1.2); g.strokeRect(X(hq.x) - w / 2, Y(hq.z) - w / 2, w, w);
+      g.fillStyle = CITY_HQ.accent; g.font = `800 ${Math.max(9, Math.min(22, 9 * s))}px Inter, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('HQ', X(hq.x), Y(hq.z) + 1);
     }
     // crates
     if (layers.crates && drops) for (const d of drops.positions()) { g.fillStyle = '#ffb800'; g.strokeStyle = '#7a4b00'; g.lineWidth = 1.5; g.beginPath(); g.arc(X(d.x), Y(d.z), d.sponsored ? 5 : 4, 0, Math.PI * 2); g.fill(); g.stroke(); }
@@ -140,14 +152,16 @@ export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, sh
         }
         g.font = `700 ${Math.max(10, Math.min(16, 7 * s))}px Inter, sans-serif`;
         const pk = world.park; if (pk) label(g, PARK.name, X((pk.x0 + pk.x1) / 2), Y((pk.z0 + pk.z1) / 2) + 26 * Math.min(1, s), '#2f6b2a', 3);
-        label(g, 'Founders Square', X(0), Y(0), '#111111', 3);
+        label(g, 'Founders Square', X(0), Y(70), '#111111', 3);
         for (const [n, x, z] of [['Uptown', 0, -WORLD_HALF + 30], ['Harbour Side', 0, WORLD_HALF - 50], ['West Side', -WORLD_HALF + 50, 0], ['East Side', WORLD_HALF - 50, 0]]) label(g, n, X(x), Y(z), '#5b6470', 3);
         g.font = `600 ${Math.max(10, Math.min(14, 6 * s))}px Inter, sans-serif`;
         label(g, 'River', X(WORLD_HALF + 110), Y(-320), '#2c6a86', 2);
       }
-      // anchor names
+      // Business City HQ and the garden squares
       g.font = `800 ${Math.max(11, Math.min(18, 7 * s))}px Inter, sans-serif`;
-      for (const a of world.anchors) label(g, `${a.def.name} HQ`, X(a.x), Y(a.z) - a.half * s - 8, '#111111', 3);
+      if (world.hq) label(g, CITY_HQ.name, X(world.hq.x), Y(world.hq.z) - world.hq.half * s - 8, '#0b5f49', 3);
+      g.font = `700 ${Math.max(10, Math.min(15, 6 * s))}px Inter, sans-serif`;
+      for (const q of SQUARES) { const c = blockCenter(q.block[0], q.block[1]); label(g, q.name, X(c.x), Y(c.z + 22) + 4, '#2f6b2a', 3); }
       // HQ names when zoomed in
       if (layers.names && s > 1.3) {
         g.font = `600 ${Math.min(13, 3 + s * 3)}px Inter, sans-serif`;
@@ -156,7 +170,7 @@ export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, sh
       // landmarks
       if (s > 1.1) {
         g.font = `600 ${Math.min(12, 3 + s * 2.5)}px Inter, sans-serif`;
-        for (const L of LANDMARKS) label(g, L.name, X(L.x), Y(L.z) - 6, '#7a4b00', 3);
+        for (const L of LANDMARKS) if (L.id !== 'hq') label(g, L.name, X(L.x), Y(L.z) - 6, '#7a4b00', 3);
       }
     }
     // you are here: the arrow points where you face
@@ -217,7 +231,7 @@ export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, sh
       const p = blockCenter(i, j);
       if (Math.abs(p.x - x) > 300 || Math.abs(p.z - z) > 205) continue;
       const kind = blockKind(i, j);
-      rect(p.x, p.z, 86, 86, kind === 'park' ? '#245748' : '#192c3b');
+      rect(p.x, p.z, 86, 86, kind === 'park' || kind === 'square' ? '#245748' : '#192c3b');
     }
     if (world.park) {
       const a = world.park;
@@ -225,15 +239,15 @@ export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, sh
       if (a.lake) dot(a.lake.x, a.lake.z, a.lake.rz, '#235d81');
     }
     rect(0, 0, 182, 182, '#213e43');
-    dot(0, 0, 29, '#477078'); dot(0, 0, 21, '#237d90');
+    rect(0, 0, 62, 62, '#477078'); rect(0, 0, 46, 46, '#1f6b5b');
     for (const c of colliders) if (c.hw > 4) rect(c.x, c.z, c.hw * 2, c.hd * 2, '#314557');
     for (const p of plots) rect(p.x, p.z, 34, 34, '#2c4153');
     const marker = (p, color, size = 6) => {
       dot(p.x, p.z, size + 2.8, '#102131'); dot(p.x, p.z, size, color);
     };
     for (const p of plots) if (app.city.plots[p.id]) marker(p, DISTRICTS[p.district]?.color || '#7fcaff');
-    for (const a of world.anchors) marker(a, '#f8c369', 8);
-    for (const p of LANDMARKS) marker(p, '#85e3ff', 6);
+    if (world.hq) marker(world.hq, CITY_HQ.accent, 9);
+    for (const p of LANDMARKS) if (p.id !== 'hq') marker(p, '#85e3ff', 6);
     g.setTransform(1, 0, 0, 1, 0, 0);
     dot(w - 29, 29, 19, '#0a1625dd');
     g.font = '700 20px Inter, sans-serif'; g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText('N', w - 29, 36);
@@ -268,7 +282,7 @@ export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, sh
     const open = app.city.counts?.available ?? 0, total = app.city.counts?.total ?? plots.length;
     $('#mapInfo').innerHTML = `<span>You are in <b style="color:${h(here.color || '#111')}">${h(here.name)}</b></span>
       <span>City 1.0 km × 1.0 km, plus the river</span><span>Startup district 600 m × 600 m</span>
-      <span><b>${open}</b> of ${total} plots open</span><span>${ANCHORS.length} anchor HQs · ${app.city.buildings.length} startup HQs</span>`;
+      <span><b>${open}</b> of ${total} plots open</span><span>${app.city.buildings.length} startup HQ${app.city.buildings.length === 1 ? '' : 's'} · Business City HQ in the centre</span>`;
   }
   function show(focus) {
     open = true; el.hidden = false; pop.hidden = true; fit();
@@ -320,7 +334,8 @@ export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, sh
 
   // What is at a point on the map?
   function hit(x, z) {
-    for (const a of world.anchors) if (Math.abs(x - a.x) < a.half + 6 && Math.abs(z - a.z) < a.half + 6) return { kind: 'anchor', a };
+    const c = world.hq; if (c && Math.abs(x - c.x) < c.half + 6 && Math.abs(z - c.z) < c.half + 6) return { kind: 'cityhq' };
+    for (const q of SQUARES) { const bc = blockCenter(q.block[0], q.block[1]); if (Math.abs(x - bc.x) < 36 && Math.abs(z - bc.z) < 36) return { kind: 'square', q, c: bc }; }
     for (const { b, p } of hqAt()) if (Math.abs(x - p.x) < CITY.PLOT / 2 && Math.abs(z - p.z) < CITY.PLOT / 2) return { kind: 'hq', b, p };
     for (const p of plots) if (!app.city.plots[p.id] && Math.abs(x - p.x) < CITY.PLOT / 2 && Math.abs(z - p.z) < CITY.PLOT / 2) return { kind: 'plot', p };
     for (const L of LANDMARKS) if (Math.hypot(x - L.x, z - L.z) < L.r + 8) return { kind: 'landmark', L };
@@ -329,15 +344,19 @@ export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, sh
   function pick(cx, cy) {
     const w = toWorld(cx, cy), t = hit(w.x, w.z), r = cv.getBoundingClientRect();
     let html = '', actions = [];
-    if (t.kind === 'anchor') {
-      html = `<b>${h(t.a.def.name)} HQ</b><span>${h(t.a.def.tagline)}</span><span>${t.a.near} plots for startups next door</span>`;
-      actions = [['About', () => { hide(); showAnchor(t.a.def.id); }], ['Go to the door', () => { hide(); travel(t.a.door.x, t.a.door.z, t.a.door.yaw); }]];
+    if (t.kind === 'cityhq') {
+      const d = world.hq.door;
+      html = `<b>${h(CITY_HQ.name)}</b><span>${h(CITY_HQ.tagline)}</span><span>${CITY_HQ.floors.length} floors: Welcome Center, deals, jobs, Pitch Hall, Sky Deck</span>`;
+      actions = [['About', () => { hide(); showHQ(); }], ['Go to the door', () => { hide(); travel(d.x, d.z, d.yaw); }]];
+    } else if (t.kind === 'square') {
+      html = `<b>${h(t.q.name)}</b><span>A garden square. The plots facing it are premium.</span>`;
+      actions = [['Go there', () => { hide(); travel(t.c.x, t.c.z + 30, 0); }]];
     } else if (t.kind === 'hq') {
       html = `<b>${h(t.b.name)}</b><span>${h(t.b.tagline || '')}</span><span>${h(areaAt(t.p.x, t.p.z).name)} · plot ${h(t.p.id.toUpperCase())}</span>`;
       actions = [['Open', () => { hide(); showHq(t.b.id); }], ['Go there', () => { hide(); app.goTo(t.b.id); }]];
     } else if (t.kind === 'plot') {
-      const an = t.p.near && ANCHORS.find((a) => a.id === t.p.near);
-      html = `<b>Plot ${h(t.p.id.toUpperCase())} · open</b><span>${t.p.tier === 'prime' ? 'Premium plot' : 'Free plot'} · 36 × 36 m · ${h(areaAt(t.p.x, t.p.z).name)}</span>${an ? `<span>Next to ${h(an.name)} HQ</span>` : ''}`;
+      const sq = t.p.near && SQUARES.find((a) => a.id === t.p.near);
+      html = `<b>Plot ${h(t.p.id.toUpperCase())} · open</b><span>${t.p.tier === 'prime' ? 'Premium plot' : 'Free plot'} · 36 × 36 m · ${h(areaAt(t.p.x, t.p.z).name)}</span>${sq ? `<span>Faces ${h(sq.name)}</span>` : ''}`;
       actions = [['View plot', () => { hide(); showPlot(t.p.id); }], ['Go there', () => { hide(); goPlot(t.p.id); }]];
     } else if (t.kind === 'landmark') {
       html = `<b>${h(t.L.name)}</b><span>Landmark in Founders Square</span>`;
@@ -358,17 +377,17 @@ export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, sh
     $$('[data-a]', pop).forEach((b) => b.onclick = () => actions[+b.dataset.a][1]());
     $('[data-x]', pop).onclick = () => { pop.hidden = true; };
   }
-  // search: HQs, plots, anchors, landmarks
+  // search: HQs, plots, Business City HQ, squares, landmarks
   $('#mapSearch').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     const q = e.target.value.trim().toLowerCase(); if (!q) return;
     let x = null, z = null;
     const b = app.city.buildings.find((v) => (v.name || '').toLowerCase().includes(q));
     const p = plots.find((v) => v.id.toLowerCase() === q);
-    const a = world.anchors.find((v) => v.def.name.toLowerCase().includes(q));
+    const sq = SQUARES.find((v) => v.name.toLowerCase().includes(q));
     const L = LANDMARKS.find((v) => v.name.toLowerCase().includes(q));
-    if (b) { const pp = byId.get(b.plotId); x = pp.x; z = pp.z; } else if (a) { x = a.x; z = a.z; } else if (p) { x = p.x; z = p.z; } else if (L) { x = L.x; z = L.z; }
-    if (x === null) { pop.innerHTML = '<div class="mpBody"><b>No match</b><span>Try an HQ name, an anchor (e.g. Nimbus) or a plot id.</span></div>'; pop.hidden = false; pop.style.left = '20px'; pop.style.top = '20px'; return; }
+    if (b) { const pp = byId.get(b.plotId); x = pp.x; z = pp.z; } else if (p) { x = p.x; z = p.z; } else if (sq) { const c = blockCenter(sq.block[0], sq.block[1]); x = c.x; z = c.z; } else if (L) { x = L.x; z = L.z; }
+    if (x === null) { pop.innerHTML = '<div class="mpBody"><b>No match</b><span>Try an HQ name, a plot id (e.g. p120), a square or Business City HQ.</span></div>'; pop.hidden = false; pop.style.left = '20px'; pop.style.top = '20px'; return; }
     view.cx = x; view.cz = z; view.s = Math.max(view.s, 2); clampView(); render();
     const r = cv.getBoundingClientRect(); pick(r.left + r.width / 2, r.top + r.height / 2);
   });

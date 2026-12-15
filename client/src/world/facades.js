@@ -61,7 +61,7 @@ const LIT = ['#ffe2b0', '#fff3dc', '#ffd38a', '#e8f1ff', '#fff8ee'];
 
 // Draw one window and record it in the emissive and rm maps.
 function win(ctx, x, y, w, h, opts) {
-  const { g, e, r, glass, trim, R, glow, arched } = { ...ctx, ...opts };
+  const { g, e, r, glass, trim, R, glow, arched, lit = 0.52 } = { ...ctx, ...opts };
   const shape = (c) => {
     c.beginPath();
     if (arched) { c.moveTo(x, y + h); c.lineTo(x, y + w / 2); c.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0); c.lineTo(x + w, y + h); c.closePath(); }
@@ -88,8 +88,8 @@ function win(ctx, x, y, w, h, opts) {
   // roughness/metalness: smooth, reflective glass
   r.fillStyle = 'rgb(0,18,215)';
   r.beginPath(); if (arched) { r.moveTo(gx, gy + gh); r.lineTo(gx, gy + gw / 2); r.arc(gx + gw / 2, gy + gw / 2, gw / 2, Math.PI, 0); r.lineTo(gx + gw, gy + gh); r.closePath(); } else r.rect(gx, gy, gw, gh); r.fill();
-  // night: about half the offices have lights on, in slightly different whites
-  if (R() < 0.52) {
+  // night: about half the offices have lights on (look.lit), in slightly different whites
+  if (R() < lit) {
     const c = R() < 0.25 ? glow : LIT[Math.floor(R() * LIT.length)];
     const eg = e.createLinearGradient(gx, gy, gx, gy + gh); eg.addColorStop(0, c); eg.addColorStop(1, shade(c, -0.35));
     e.fillStyle = eg; e.globalAlpha = 0.55 + R() * 0.45;
@@ -113,7 +113,7 @@ export function makeFacade(look, seed) {
   const primary = look.primary || '#cccccc', trim = look.trim || '#2b2b2b', accent = look.accent || '#2f6bff';
   const glass = look.facade === 'glass' ? shade(primary, -0.55) : '#2e3d4a';
   paintWall(g, look.facade, primary, trim, R);
-  const ctx = { g, e: e0, r: r0, glass, trim, R, glow: look.glow || '#ffd98a' };
+  const ctx = { g, e: e0, r: r0, glass, trim, R, glow: look.glow || '#ffd98a', lit: look.lit ?? 0.52 };
   const B = 128, F = 128; // px per bay / floor
 
   for (let f = 0; f < 4; f++) {
