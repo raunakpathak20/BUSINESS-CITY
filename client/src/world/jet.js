@@ -85,13 +85,26 @@ export function createRings(scene) {
     m.position.copy(p);
     m.lookAt(p.clone().add(n.clone().sub(pr)));
     scene.add(m);
-    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(i === 0 ? 'START · Sky Rings' : `Ring ${i + 1}`), transparent: true, depthWrite: false }));
-    tag.scale.set(12, 3, 1); tag.position.copy(p).add(new THREE.Vector3(0, 13.5, 0)); scene.add(tag);
+    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: i === 0 ? labelTexture('START · Sky Rings', 'rgba(17,17,17,0.85)', '#46f0ff', 512, 128, 52) : labelTexture(`Ring ${i + 1}`), transparent: true, depthWrite: false }));
+    if (i === 0) tag.scale.set(24, 6, 1); else tag.scale.set(12, 3, 1);
+    tag.position.copy(p).add(new THREE.Vector3(0, i === 0 ? 16 : 13.5, 0)); scene.add(tag);
     return { m, tag, p };
   });
   const race = { on: false, next: 0, t0: 0, best: Number(localStorage.getItem('bc.ringsBest')) || 0 };
+  // Rings show only while you fly, so they never clutter the street or the skyline.
+  // Before a race: only START. During a race: the ring to fly through, and a faint one after it.
+  let shown = null;
+  const show = (flying) => {
+    const key = !flying ? 'off' : race.on ? 'r' + race.next : 'start';
+    if (key === shown) return; shown = key;
+    rings.forEach((r, i) => {
+      const nx = race.next % N;
+      const vis = flying && (race.on ? i === nx || i === (nx + 1) % N : i === 0);
+      r.m.visible = vis; r.tag.visible = vis && (race.on ? i === nx : true);
+    });
+  };
   const paint = () => rings.forEach((r, i) => { r.m.material = !race.on ? (i === 0 ? mats.next : mats.idle) : i < race.next ? mats.done : i === race.next % N ? mats.next : mats.idle; });
-  paint();
+  paint(); show(false);
   return {
     race, course,
     setSponsors(names) {
@@ -101,12 +114,12 @@ export function createRings(scene) {
         const old = r.tag.material.map; r.tag.material.map = labelTexture(s ? `Ad · ${s}` : `Ring ${i + 1}`, s ? 'rgba(17,17,17,0.85)' : undefined); old.dispose(); r.tag.material.needsUpdate = true;
       });
     },
-    setVisible(v) { for (const r of rings) { r.m.visible = v; r.tag.visible = v; } },
     // returns an event: { type: 'start' | 'ring' | 'finish', ... } or null
     update(t, pos, flying) {
       const time = t - race.t0;
-      for (const r of rings) r.m.rotation.z += 0.01;
+      show(flying);
       if (!flying) return null;
+      for (const r of rings) if (r.m.visible) r.m.rotation.z += 0.01;
       const target = rings[race.on ? race.next % N : 0];
       if (target.p.distanceTo(pos) < 11) {
         if (!race.on) { race.on = true; race.next = 1; race.t0 = t; paint(); return { type: 'start' }; }
@@ -120,6 +133,6 @@ export function createRings(scene) {
       if (race.on && time > 300) { race.on = false; paint(); return { type: 'timeout' }; }
       return null;
     },
-    cancel() { race.on = false; paint(); },
+    cancel() { race.on = false; paint(); show(false); },
   };
 }

@@ -62,6 +62,8 @@ docs/     research, feature playbook, deploy guide, owner's task list
 
 - Merge static geometry with `Kit` (`geo.js`). Material buckets: `matte`, `metal`, `glass`, `glow`, `double`, `leaf`. Do not add thousands of separate meshes.
 - Facades use world-unit UVs (`facadeBox`) and one shared material per look.
+- Night windows: wrap facade materials in `scatterLights(material, share)`. It lights offices a floor section at a time, warm or cool, and fades distant windows to an even glow so they do not flicker. Tune the share per use (background towers 0.45, startup HQs 0.95, anchors 0.8) and the brightness with `userData.nightGain`.
+- Plot holograms: only the nearest open plot shows one, and only from 30 to 75 m away near the ground. Sky Rings show only while flying.
 - Screens must stay readable. Do not add fades to black, scanlines, flicker or progress bars. Canvases are drawn at 2×.
 - Phones start in "Fast" quality. Check every change at both qualities, and keep the per-frame work light.
 
@@ -88,7 +90,7 @@ Debug hooks on `window.__bc`:
 - `shotCam([x, y, z], [tx, ty, tz])` fixes the camera for a screenshot. Pass `null` to release it.
 - `teleport(x, z)`, `go(buildingId)`, `setMode('walk' | 'bike' | 'car' | 'jet')`, `setTime('day' | 'night')`.
 - `app.goAnchor('nimbus', true)` walks into an anchor HQ.
-- `rides.state` holds speed, heading and steering.
+- `rides.state` holds speed, heading and steering. `jet.st` holds the jet's speed, heading and altitude (`st.y`; the jet sets the player's height from it).
 
 Listen for `pageerror` and console errors. A change is not done while the page throws.
 

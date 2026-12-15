@@ -8,7 +8,7 @@ import { CITY, STATUSES, withLook } from '../../../shared/config.js';
 import { logoTexture, labelTexture } from './textures.js';
 import { pickables, KERB } from './city.js';
 import { Kit, KIT_MATS, facadeBox, facadePrism, rng, shade } from './geo.js';
-import { facadeMaterial, groundTexture, lobbyWallTexture, roofMaterial, TILE_W, TILE_H } from './facades.js';
+import { facadeMaterial, groundTexture, lobbyWallTexture, roofMaterial, scatterLights, TILE_W, TILE_H } from './facades.js';
 import { vehicleModel } from './vehicles.js';
 
 const GH = CITY.GROUND_H, FH = CITY.FLOOR_H, W = CITY.FOOT;
@@ -194,7 +194,8 @@ export function makeBuilding(sum, plot, screens) {
   const trim = look.trim, accent = look.accent, glow = look.glow;
   const front = W / 2 - 0.6; // front wall of the ground floor
 
-  const fMat = facadeMaterial(look, b.id); nightMats.add(fMat); fMat.userData.nightGain = 1.25;
+  // night windows vary floor by floor instead of repeating the same tile all the way up
+  const fMat = scatterLights(facadeMaterial(look, b.id), 0.95); nightMats.add(fMat); fMat.userData.nightGain = 1.3;
   const mats = [fMat, roofMat()];
   const vol = (w, d, y0, h, x = 0, z = 0, m = mats) => {
     const mesh = new THREE.Mesh(facadeBox(w, h, d, TILE_W, TILE_H, y0 - GH), m);
@@ -271,8 +272,8 @@ export function makeBuilding(sum, plot, screens) {
       kit.box(W + 0.6, 1.2, 3.2, shade(look.primary, 0.08), { y: ch + 1.1, z: W / 2 });
       kit.box(W - 2, 0.2, 3.6, shade(look.primary, -0.05), { y: 0.1, z: W / 2 + 0.6 });
       if (up > pod) {
-        const towerMat = facadeMaterial({ ...look, facade: 'glass', windows: 'curtain', primary: shade(look.accent, -0.1) }, b.id + 't');
-        nightMats.add(towerMat); towerMat.userData.nightGain = 1.25;
+        const towerMat = scatterLights(facadeMaterial({ ...look, facade: 'glass', windows: 'curtain', primary: shade(look.accent, -0.1) }, b.id + 't'), 0.95);
+        nightMats.add(towerMat); towerMat.userData.nightGain = 1.3;
         parapet(top, shade(look.primary, -0.1), 0.5);
         top = vol(W - 9, W - 9, GH + pod * FH, (up - pod) * FH, 0, -2, [towerMat, roofMat()]);
       }

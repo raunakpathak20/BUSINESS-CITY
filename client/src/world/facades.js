@@ -270,12 +270,25 @@ export function scatterLights(m, lit = 0.6) {
       #ifdef USE_EMISSIVEMAP
       {
         float face = abs(vWNrm.z) > 0.5 ? vWPos.z : vWPos.x;
-        vec2 cell = floor(vEmissiveMapUv * 4.0) + vec2(floor(face * 0.37) * 1.7, floor(face * 0.37) * 0.31 + sign(vWNrm.x + vWNrm.z) * 3.0);
-        float on = step(bcHash(cell), uLit);
-        totalEmissiveRadiance *= on * (0.45 + 0.85 * bcHash(cell + 7.13));
+        vec2 wuv = vEmissiveMapUv * 4.0; // one unit per window
+        vec2 cell = floor(wuv) + vec2(floor(face * 0.37) * 1.7, floor(face * 0.37) * 0.31 + sign(vWNrm.x + vWNrm.z) * 3.0);
+        // Offices light up a floor section at a time: some sections are busy, most are half-lit, some are dark.
+        vec2 grp = vec2(floor(cell.x / 4.0), cell.y);
+        float occ = bcHash(grp + 11.7);
+        float p = uLit * (occ < 0.35 ? 0.12 : occ < 0.8 ? 0.85 : 1.7);
+        float on = step(bcHash(cell), p);
+        float inten = 0.35 + 0.65 * bcHash(cell + 7.13);
+        // warm (most offices) or cool (some) light, chosen per section
+        vec3 tint = mix(vec3(1.0, 0.8, 0.56), vec3(0.82, 0.9, 1.0), step(0.75, bcHash(grp + 3.1)));
+        // Far away a window is smaller than a pixel: show the average glow instead of a flickering speckle.
+        float px = max(length(dFdx(wuv)), length(dFdy(wuv)));
+        float far = smoothstep(0.25, 0.9, px);
+        vec3 nearL = on * inten * tint;
+        vec3 farL = vec3(1.0, 0.84, 0.64) * uLit * 0.42;
+        totalEmissiveRadiance *= mix(nearL, farL, far);
       }
       #endif`);
   };
-  m.customProgramCacheKey = () => 'bc-scatter-lights';
+  m.customProgramCacheKey = () => 'bc-scatter-lights-2';
   return m;
 }

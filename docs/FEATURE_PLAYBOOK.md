@@ -177,7 +177,7 @@ Two-sided platforms die if one side is empty [31][32]. So **visitors get their o
 - **Psychology:** active frontages [49][50]; a visible "your HQ here" hologram is a concrete prompt for founders [27].
 
 ## 30. Jet, Sky Tour and Sky Rings
-- **How:** press **4** (or V to cycle) to take off in a jet. W/S throttle, A/D turn, Space climb, Shift or C dive, E to land at the HQ below you. **Sky tour** flies you on autopilot past the top HQs and back to Founders Square. **Sky Rings** is a 14-ring course around the city with a timer, a personal best and a weekly leaderboard (impossible times under 15 s are rejected).
+- **How:** press **4** (or V to cycle) to take off in a jet. W/S throttle, A/D turn, Space climb, Shift or C dive, E to land at the HQ below you. **Sky tour** flies you on autopilot past the top HQs and back to Founders Square. **Sky Rings** is a 14-ring course around the city with a timer, a personal best and a weekly leaderboard (impossible times under 15 s are rejected). The rings show only while you fly: before a race only START, during a race the next ring and a faint one after it, so they never clutter the streets or the skyline.
 - **Psychology:** play draws visitors to brand worlds [56]; a weekly board gives a reason to come back without punishing anyone who misses a week.
 - **Abuse protection:** lap times are range-checked on the server and rate-limited.
 - **Metric:** share of sessions that fly; weekly racers.

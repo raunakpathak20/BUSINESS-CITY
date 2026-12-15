@@ -63,7 +63,7 @@ const dropDay = () => 'bc.drops.' + new Date().toISOString().slice(0, 10);
 const takenDrops = new Set((() => { try { return JSON.parse(localStorage.getItem(dropDay()) || '[]'); } catch { return []; } })());
 let dropBusy = false, dropNagAt = 0;
 let tour = null; // { stops: [{ x, y, z, bid, name }], i }
-window.__bc = { scene, camera, env, rides, traffic, go: (bid) => teleportToBuilding(bid), get app() { return app; }, get cam() { return cam; }, teleport: (x, z, y) => teleport(x, z, y), get player() { return player; }, get interior() { return interior; }, setMode: (m) => setMode(m), setTime: (t) => env.setTime(t), shotCam: (p, t) => { shotCam = p ? { p, t } : null; } };
+window.__bc = { scene, camera, env, rides, traffic, jet, go: (bid) => teleportToBuilding(bid), get app() { return app; }, get cam() { return cam; }, teleport: (x, z, y) => teleport(x, z, y), get player() { return player; }, get interior() { return interior; }, setMode: (m) => setMode(m), setTime: (t) => env.setTime(t), shotCam: (p, t) => { shotCam = p ? { p, t } : null; } };
 
 // ---------- Player ----------
 const player = makeAvatar({ body: '#2f6bff', head: '#f1c27d' });
@@ -946,13 +946,16 @@ function frame() {
     }
     const pulse = 1 + Math.sin(t * 3) * 0.25;
     const bandY = (t * 2.2) % 15.5;
+    // The hologram shows on one plot at a time: the nearest open plot, when you are near the ground
+    // and 30 to 75 m away (never from inside it). All the others are just the painted lawn.
+    let holoPlot = null, holoD = 75;
     for (const m of plotMarkers.values()) {
       m.userData.ring.scale.set(pulse, pulse, 1);
-      // the hologram shows only when you are close to the plot and near the ground
       const hd = Math.hypot(m.position.x - camera.position.x, m.position.z - camera.position.z);
-      m.userData.holo.visible = hd > 30 && hd < 75 && camera.position.y < 40; // never from inside the plot
-      if (m.userData.holo.visible) m.userData.band.position.y = bandY;
+      if (hd < holoD) { holoD = hd; holoPlot = m; }
+      m.userData.holo.visible = false;
     }
+    if (holoPlot && holoD > 30 && camera.position.y < 40) { holoPlot.userData.holo.visible = true; holoPlot.userData.band.position.y = bandY; }
     if ((nearTimer += dt) > 0.12) { nearTimer = 0; updateNearest(); }
     if ((mmTimer += dt) > 0.2) { mmTimer = 0; drawMinimap(); }
     env.render();
