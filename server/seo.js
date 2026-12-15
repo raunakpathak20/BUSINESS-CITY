@@ -5,6 +5,7 @@
 // one useful page per entity, as Tripadvisor and Zillow do). Sample (demo) HQs are marked noindex and
 // left out of the sitemap, because they are fictional.
 import { DISTRICTS } from '../shared/config.js';
+import { legalPages } from './legal.js';
 import { searchCity } from '../shared/discovery.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -59,14 +60,20 @@ ${noindex ? '<meta name="robots" content="noindex">' : ''}
 ${ld ? `<script type="application/ld+json">${jsonLd(ld)}</script>` : ''}
 <style>${CSS}</style></head><body>
 <header><a class="brand" href="/">Business City</a><nav><a href="/city">All HQs</a><a href="/products">Products</a><a href="/deals">Deals</a><a href="/jobs">Jobs</a><a href="/">Enter the 3D city</a></nav></header>
-<main>${body}</main><footer>Business City · an open-world city of startups and brands · <a href="/">Walk in</a></footer></body></html>`;
+<main>${body}</main><footer>Business City · an open-world city of startups and brands · <a href="/">Walk in</a><br><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/refunds">Refunds</a> · <a href="/guidelines">Guidelines</a> · <a href="/contact">Contact</a></footer></body></html>`;
 }
 
 const notFound = (res, base) => res.status(404).type('html').send(page({ title: 'HQ not found · Business City', desc: 'This HQ is not in the city.', path: '/', base, noindex: true,
   body: '<h1>This HQ is not in the city any more</h1><p class="muted">It may have moved or closed.</p><a class="cta" href="/city">See every HQ</a>' }));
 
-export function mountSeo(app, { db, E, now, publicUrl, onArrival }) {
+export function mountSeo(app, { db, E, now, publicUrl, onArrival, legal }) {
   const baseOf = (req) => publicUrl || `${req.protocol}://${req.get('host')}`;
+
+  // Terms, privacy, refunds, contact, guidelines (server/legal.js)
+  if (legal) for (const [path, L] of Object.entries(legalPages(legal, esc))) {
+    app.get(path, (req, res) => res.set('Cache-Control', 'public, max-age=600').type('html')
+      .send(page({ title: `${L.title} · Business City`, desc: L.desc, path, base: baseOf(req), body: L.body })));
+  }
   const live = () => Object.values(db.buildings).filter((b) => !b.archived && b.name);
 
   // Credit external shares of either an HQ or an individual product.
@@ -216,7 +223,7 @@ export function mountSeo(app, { db, E, now, publicUrl, onArrival }) {
 
   app.get('/sitemap.xml', (req, res) => {
     const base = baseOf(req);
-    const urls = ['/', '/city', '/products', '/deals', '/jobs',
+    const urls = ['/', '/city', '/products', '/deals', '/jobs', '/terms', '/privacy', '/refunds', '/contact', '/guidelines',
       ...live().filter(b => !b.demo).flatMap(b => [`/b/${b.id}`, ...b.products.map(p => productPath(b,p))])];
     const lastmod = (p) => { const b = p.startsWith('/b/') && db.buildings[p.slice(3)]; return b ? `<lastmod>${new Date(b.updatedAt).toISOString().slice(0, 10)}</lastmod>` : ''; };
     res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${esc(base + u)}</loc>${lastmod(u)}</url>`).join('')}</urlset>`);

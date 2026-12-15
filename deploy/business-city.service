@@ -1,0 +1,27 @@
+# systemd unit: keeps the city running and restarts it after a crash or a reboot.
+# Installed by deploy/setup-ubuntu.sh. Logs: journalctl -u business-city -f
+[Unit]
+Description=Business City
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=city
+WorkingDirectory=/opt/business-city
+EnvironmentFile=/opt/business-city/.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node server/index.js
+Restart=always
+RestartSec=3
+# The JSON store is flushed on SIGTERM; give it a moment.
+KillSignal=SIGTERM
+TimeoutStopSec=15
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/business-city/data
+
+[Install]
+WantedBy=multi-user.target

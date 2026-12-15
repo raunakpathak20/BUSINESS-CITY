@@ -14,6 +14,7 @@ import * as E from '../shared/engine.js';
 import { SKUS, WORLD_HALF } from '../shared/config.js';
 import { openStore } from './store.js';
 import { mountSeo } from './seo.js';
+import { legalInfo } from './legal.js';
 import { createMedia } from './media.js';
 import { importSite } from './importSite.js';
 import { createPresence } from './presence.js';
@@ -342,8 +343,10 @@ app.use('/api', (req, res) => res.status(404).json({ code: 'not_found', message:
 
 // ---------- Static app ----------
 // Crawlable pages: /b/:id, /city, /deals, /jobs, sitemap.xml, robots.txt and the website badge.
+const legal = legalInfo(env);
+if (PROD && legal.missing.length) console.warn(`Legal pages: set ${legal.missing.join(', ')} in .env before taking live payments (see /terms, /refunds, /contact).`);
 mountSeo(app, {
-  db, E, now, publicUrl: (env.PUBLIC_URL || '').replace(/\/$/, ''),
+  db, E, now, legal, publicUrl: (env.PUBLIC_URL || '').replace(/\/$/, ''),
   onArrival: (req, bid) => { const k = `${req.ip}:${bid}`; if (arrivals.has(k)) return; arrivals.add(k); try { E.recordArrival(db, null, bid, now()); store.save(); } catch {} },
 });
 app.use('/media', express.static(media.dir, { maxAge: '365d', immutable: true, fallthrough: false }));

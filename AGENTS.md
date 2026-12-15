@@ -45,17 +45,28 @@ docs/     research, feature playbook, deploy guide, owner's task list, go-live p
 | `client/src/world/facades.js` | Procedural facade textures. `scatterLights(material, share)` patches the shader so only some windows light up at night |
 | `client/src/world/screens.js` | The LED screen network. Each screen redraws only while a slide moves, at no more than 30 fps, and it never fades to black. Slides: ads, the owner's own content, custom message, city promos |
 | `client/src/world/interior.js` | Walkable startup interiors. Also exports the shared room runtime (`roomRuntime`: walking, camera, people, doors, nearest spot), `npcFactory` and the furniture helpers that `hqInterior.js` uses |
-| `client/src/world/vehicles.js` | Vehicle models, AI traffic and the player's car and scooter (`CFG` holds the handling numbers) |
+| `client/src/world/vehicles.js` | Vehicle models, AI traffic and the player's car and scooter. `CFG` holds the handling numbers: grip and slide (handbrake drifts), nitro boost, damage. `paint(kind, color)` repaints the player's ride for garage looks |
+| `client/src/world/crashfx.js` | Pooled crash effects: sparks, dust, tyre smoke, skid marks and explosions (`createCrashFx(scene)`) |
+| `client/src/world/courses.js` | Street games: the Downtown Sprint gates (`SPRINT`) and the Courier Run drop-off beam (`createStreetGames(scene)`). `main.js` starts runs (`startSprint`, `startCourier`) and handles their events in `onGame` |
+| `client/src/world/doors.js` | One shared pair of glass doors that moves to whichever HQ entrance you walk toward and opens; `main.js` walks you in automatically |
+| `client/src/world/construction.js` | Building sites: scaffolding, crane and a progress label while a new HQ goes up (15–30 s, `buildTime` in config) |
 | `client/src/world/audio.js` | Engine sound (Web Audio). It can be muted, and the choice is kept in `localStorage` `bc.sound` |
 | `client/src/world/jet.js`, `flight.js`, `aircraft.js` | Jet physics, rooftop clearance, scenic tour, Sky Rings and jet model |
 | `client/src/world/fitout.js`, `surfaces.js`, `plaza.js`, `trees.js` | Interior furniture and merchandise, local materials, public square and street planting |
 | `client/src/world/visitors.js` | Other live visitors and their vehicles |
 | `client/src/ui/discovery.js`, `pins.js`, `icons.js` | Visitor search, guest bookmarks, product links and interactive labels |
 | `client/src/world/env.js`, `sky.js`, `people.js`, `drops.js`, `fx.js`, `avatar.js`, `geo.js`, `textures.js` | Lighting, sky, pedestrians, coin crates, effects, avatars, the `Kit` geometry merger, canvas textures |
-| `client/src/ui/map.js` | The full-screen city map and the minimap |
-| `client/src/ui/panels.js` | Every panel: HQ card, plot, Business City HQ (`showHQ`), editor (including the "Screen & billboard" tab), deals, passport, controls and settings (`showControls`), photo (`showPhoto`) |
+| `client/src/ui/map.js` | The full-screen city map and the minimap. Plots of phases that are not open yet are grey "SOON" lots |
+| `client/src/ui/builder.js`, `client/builder.css` | The 6-step HQ builder with a live 3D preview: website import, templates (`STARTERS`), style, floors, showroom, review. Opens on every new claim |
+| `client/src/ui/dom.js` | `$`, `h()` (escape every user string), `openPanel`, `modal`, `toast(text, kind, ms, action)` |
+| `client/src/ui/panels.js` | Every panel: HQ card, plot, waitlist (`showWaitlist`), Business City HQ (`showHQ`), editor (including the "Screen & billboard" tab), deals, passport, games (`showGames`), garage (`showGarage`), checkout, controls and settings (`showControls`), photo (`showPhoto`) |
 | `client/index.html`, `client/styles.css`, `client/hud.css`, `client/discover.css` | Page shell and styles |
-| `server/index.js`, `server/seo.js`, `server/store.js` | API, crawlable pages, JSON store |
+| `server/index.js`, `server/seo.js`, `server/store.js` | API, crawlable pages, JSON store (atomic writes, 30 daily backups) |
+| `server/legal.js` | Terms, privacy, refunds, contact and guidelines pages, filled from `.env` (`LEGAL_NAME`, `SUPPORT_EMAIL`, ...). Templates: a lawyer must check them |
+| `server/presence.js`, `server/media.js`, `server/importSite.js` | Live positions (nearest 60, 5 per second), uploaded images, "Fill from my website" (safe fetch) |
+| `shared/residentLogos.js` | Logos of the city owner's own companies (`RESIDENTS` in config), shown with permission |
+| `scripts/loadtest.mjs` | Load test: `node scripts/loadtest.mjs <url> <people> <seconds>` |
+| `deploy/`, `Dockerfile` | `setup-ubuntu.sh` (one-command server setup with Caddy and systemd), `update.sh`, `Caddyfile`, `business-city.service`. Hosting choices are in `docs/HOSTING.md` |
 
 ## City geometry (you will need this)
 
@@ -102,17 +113,21 @@ Debug hooks on `window.__bc`:
 - `shotCam([x, y, z], [tx, ty, tz])` fixes the camera for a screenshot. Pass `null` to release it.
 - `teleport(x, z)`, `go(buildingId)`, `setMode('walk' | 'bike' | 'car' | 'jet')`, `setTime('day' | 'night')`.
 - `app.goHQ(true, floor)` walks into Business City HQ (optionally straight to a floor); `app.openService('deals')` opens a service panel.
-- `rides.state` holds speed, heading and steering. `jet.st` holds the jet's speed, heading and altitude (`st.y`; the jet sets the player's height from it).
+- `rides.state` holds speed, heading and steering, plus `nitro`, `damage`, `drifting` and `slip`. `jet.st` holds the jet's speed, heading and altitude (`st.y`; the jet sets the player's height from it), `assist` and `crashed`.
+- `app.startGame('street' | 'courier' | 'rings')` starts a game; `app.settings.setFlightAssist(false)` lets the jet crash; `app.watchBuild(bid)` films a construction site.
+- The page runs slowly under SwiftShader (a few frames a second), so game time moves slower than real time: wait on a condition (`rides.state.v > 10`, `#countdown` hidden) rather than a fixed delay.
 
 Listen for `pageerror` and console errors. A change is not done while the page throws.
 
 ## Rules you must keep
 
-- **No real company names, logos or trademarks.** The demo city ships with no companies at all: only Business City's own HQ. The seed startups used by `SEED_DEMO=1` are fictional and flagged. A real company may appear only after it has agreed in writing, and then only as a startup that claims its own plot.
+- **No real company names, logos or trademarks.** The city ships with Business City's own HQ and the city owner's two companies, ListIQ and FynxIQ (`RESIDENTS` in config, shown with the owner's permission), and no other companies. The seed startups used by `SEED_DEMO=1` are fictional and flagged. A real company may appear only after it has agreed in writing, and then only as a startup that claims its own plot.
 - **No dark patterns.** No fake scarcity, fake timers, confirmshaming, loot boxes or paid randomness. Coins cannot be bought or cashed out. See `docs/RESEARCH.md` section C.
 - **Ads must be labelled.** Every screen ad shows that it is an ad.
 - **No secrets in the repo.** Use `.env` (see `.env.example`).
 - Demo data must stay flagged `demo: true`, and `SEED_DEMO` stays off in production.
+- Garage looks change colour only, never speed or handling. Race times are checked on the server (`COURSES` min and max times).
+- Real numbers only in the waitlist and plot counts: no invented demand.
 
 ## Git
 

@@ -11,12 +11,12 @@ The code runs today as an offline demo (`dist/demo.html`) and as a full server (
 4. **You.** Register the company (Private Limited), PAN, GST and a current account.
 5. **You.** A lawyer writes Terms, Privacy Policy (DPDP Act 2023), Refund and Cancellation Policy, Marketplace Terms and Community Guidelines. Appoint a Grievance Officer (IT Rules 2021).
 6. **You.** Razorpay account and KYC. Test keys first, then live keys. Add the webhook (`/api/webhooks/razorpay`).
-7. **Agent.** Legal pages at `/terms`, `/privacy`, `/refunds`, `/guidelines`, linked from the footer, the sign-up form and the checkout. A consent tick box at sign-up.
+7. **Done.** Legal page templates at `/terms`, `/privacy`, `/refunds`, `/contact`, `/guidelines` (`server/legal.js`), filled from `.env` and linked from the page footers, the sign-up form and the checkout. **You:** fill the `.env` values and have a lawyer check the text.
 8. **Agent.** GST invoices: a PDF receipt per payment with your GSTIN, sent by email and listed in the account panel.
 
 ## Phase 2: Production server (week 2)
-9. **You.** A server in India (Mumbai or Bangalore region), 2 vCPU and 4 GB to start. Point the domain at it.
-10. **Agent.** Follow `docs/DEPLOY.md`: HTTPS (Caddy), `NODE_ENV=production`, `PUBLIC_URL`, a long random `ADMIN_TOKEN`, `SEED_DEMO=0`, `PAYMENTS_MODE` unset (real Razorpay).
+9. **You.** A server in India. Free: Oracle Cloud Always Free in Mumbai or Hyderabad (`docs/HOSTING.md` compares the options). Point the domain at it; a subdomain such as `city.fynxiq.com` works to start.
+10. **Done (you run it).** `deploy/setup-ubuntu.sh` sets up HTTPS (Caddy), the systemd service, `NODE_ENV=production`, `PUBLIC_URL`, a random `ADMIN_TOKEN` and `SEED_DEMO=0`. A `Dockerfile` is there for container hosts.
 11. **Agent.** Move from the JSON store to Postgres (`docs/schema.sql`) before more than one server or more than a few thousand founders. Daily backups copied off the server; test a restore once.
 12. **Agent.** Error monitoring (Sentry or similar) and uptime checks on `/` and `/api/city`. Alerts to your phone.
 13. **Agent.** Check the "Demo" badge (`#demoBar`) is gone on the live site. It already shows only in the offline demo or a city seeded with `SEED_DEMO=1`.
@@ -43,8 +43,14 @@ The code runs today as an offline demo (`dist/demo.html`) and as a full server (
 ## Phase 6: Staged launch (weeks 6–8)
 27. **Closed beta (week 6).** 50–100 founders and their friends. Fix what breaks. Watch the errors and the analytics daily.
 28. **Open beta (week 7).** Open sign-ups. Founders share their HQ link (`#b-<id>`), which drops visitors at their door.
-29. **Public launch (week 8).** Product Hunt, LinkedIn, X, Instagram reels of the city (use the photo mode, P), startup newsletters, college fests.
+29. **Public launch (week 8).** X first (plan and draft posts in `docs/LAUNCH_X.md`), then Product Hunt, LinkedIn, Instagram reels of the city (use the photo mode, P), startup newsletters, college fests.
 30. **You.** Every day: reports and moderation (`/api/admin/overview`), payments, and support email. Every week: the City Ledger, the Pitch Battle winner, a short update to founders.
+
+## Already built for launch
+- Load tested: 150 and 500 people online at once with 0 errors (`docs/SCALE_PLAN.md`).
+- When the 144 founding plots run out, founders join a waitlist and get 48 hours' first pick when you open the next phase.
+- The city owner's own companies, ListIQ and FynxIQ, stand ready on their plots and move to your account through `RESIDENT_OWNER_EMAIL`.
+- Share cards for links, and Share on X buttons after building an HQ and after a personal best.
 
 ## What to measure from day one
 - Visitors who enter Business City HQ in their first session.

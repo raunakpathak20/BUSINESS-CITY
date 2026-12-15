@@ -8,6 +8,10 @@ The city is a 1 km grid with avenues, a ring of towers, Founders Park, a river w
 
 **Working on the code, or handing it to an AI agent? Read [AGENTS.md](AGENTS.md).**
 
+**Going live?** [docs/HOSTING.md](docs/HOSTING.md) (free hosting on Oracle Cloud, one-command setup), [docs/GO_LIVE.md](docs/GO_LIVE.md) (the launch plan), [docs/SCALE_PLAN.md](docs/SCALE_PLAN.md) (load test: 500 people online, 0 errors) and [docs/LAUNCH_X.md](docs/LAUNCH_X.md) (marketing on X).
+
+**Play it too:** drift the car through the 16-gate Downtown Sprint, deliver parcels across town on the scooter before the clock runs out, or fly the jet through the Sky Rings with flight assist off. Crashes throw sparks and dent the car; T resets. Weekly leaderboards, and a garage of paint jobs and jet liveries.
+
 | Storefront | Café and showroom | Night flight |
 |---|---|---|
 | ![Chai Republic entrance](docs/screenshots/Shop.webp) | ![Chai Republic showroom](docs/screenshots/Cafe.webp) | ![City lights from the jet](docs/screenshots/Night.webp) |

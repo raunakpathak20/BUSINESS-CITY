@@ -29,6 +29,7 @@ export function signIn(app, why = '') {
         ${server ? '<button class="btn" type="button" id="loginBtn">I have an account</button>' : ''}
         <button class="btn ghost" type="button" data-x>Not now</button>
       </div>
+      ${server ? '<p class="fine">By creating an account you agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and the <a href="/privacy" target="_blank" rel="noopener">Privacy policy</a>.</p>' : ''}
     </form>`, (root, done) => {
     const f = $('#authForm', root);
     const go = async (mode) => {
@@ -256,7 +257,7 @@ export async function checkout(app, skuId, target, extra = {}) {
       ${s.kind === 'drop' ? '<li>A glowing coin crate at your door every day for 7 days</li><li>Shown as a gold dot on every visitor\'s minimap</li><li>Visitors must walk to your door to collect it: real footfall, counted in Analytics</li>' : ''}
       ${s.kind === 'cosmetic' ? '<li>Yours for good: a one-time purchase, saved on your account</li><li>Looks only: it never changes speed or handling</li>' : '<li>No auto-renewal. It simply ends when the period is over.</li>'}
     </ul>
-    ${c.demo ? '<p class="note">Demo mode: no money is charged. In the live city this opens a secure Razorpay checkout (UPI, cards, netbanking).</p>' : '<p class="fine">Payments are processed by Razorpay. Prices include GST where applicable.</p>'}
+    ${c.demo ? '<p class="note">Demo mode: no money is charged. In the live city this opens a secure Razorpay checkout (UPI, cards, netbanking).</p>' : '<p class="fine">Payments are processed by Razorpay. Prices include GST where applicable. <a href="/refunds" target="_blank" rel="noopener">Refund policy</a></p>'}
     <div class="row"><button class="btn primary" id="pay">${c.demo ? 'Confirm (demo, free)' : `Pay ${inr(s.price)}`}</button><button class="btn ghost" data-x>Cancel</button></div>`, (root, done) => {
     $('#pay', root).onclick = () => done(true);
     $('[data-x]', root).onclick = () => done(false);

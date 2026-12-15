@@ -1,5 +1,7 @@
 # Deploying Business City
 
+**Quickest path:** a fresh Ubuntu server (for example Oracle Cloud Always Free, see `docs/HOSTING.md`) and one command: `DOMAIN=your.domain REPO=<git url> bash deploy/setup-ubuntu.sh`. It installs Node 22 and Caddy, builds, writes `.env` and starts the `business-city` systemd service with HTTPS. Updates: `bash /opt/business-city/deploy/update.sh`. With Docker: `docker build -t business-city .` and `docker run -d -p 8080:8080 -v city-data:/data --env-file .env business-city`.
+
 ## Requirements
 - Node.js 22 or newer
 - A Linux server with a domain and HTTPS (Caddy or Nginx in front, or a platform such as Render or Railway that gives you HTTPS)
@@ -40,8 +42,21 @@ WebSockets (`/ws`) work through Caddy without extra settings. For Nginx, add `pr
 | `PAYMENTS_MODE=mock` | Fake checkout for testing without Razorpay |
 | `COOKIE_SECURE=1` | Secure cookies (on by default in production) |
 | `TRUST_PROXY=0` | Set only if not behind a proxy |
+| `RESIDENT_OWNER_EMAIL` | The city owner's email. The resident HQs (ListIQ, FynxIQ) move to that account when it signs in |
+| `RESIDENTS=0` | Leave the resident HQs out |
+| `MAX_PLAYERS` | Most people online at once (default 2000) |
+| `BACKUP_DAYS` | Daily backups to keep in `DATA_DIR/backups` (default 30) |
+| `LEGAL_NAME`, `SUPPORT_EMAIL`, `SUPPORT_PHONE`, `BUSINESS_ADDRESS`, `GRIEVANCE_OFFICER` | Shown on `/terms`, `/privacy`, `/refunds`, `/contact`. The server warns at start-up while they are empty |
 
 ## Admin quick reference
+Open the next plot phase (waitlisted founders get 48 hours first):
+```bash
+curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"phase":2}' https://yourdomain.com/api/admin/phase
+```
+Hand the resident HQs to an account (the same as `RESIDENT_OWNER_EMAIL`):
+```bash
+curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"email":"you@example.com"}' https://yourdomain.com/api/admin/residents/claim
+```
 ```bash
 curl -H "Authorization: Bearer $ADMIN_TOKEN" https://yourdomain.com/api/admin/overview
 ```

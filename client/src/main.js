@@ -271,9 +271,16 @@ function updateSites(t) {
     if (g && g.position.distanceTo(player.position) < 220) burst(scene, new THREE.Vector3(g.position.x, g.userData.height + 2, g.position.z), 4);
     const mine = app.me?.user?.buildingIds?.includes(bid);
     if (watching === bid) { watching = null; if (siteCam) siteCam.until = performance.now() / 1000 + 3.2; }
-    toast(mine ? `${sum.name === 'Coming soon' ? 'Your HQ' : sum.name} is built. Walk up to the door to go in.` : `${sum.name === 'Coming soon' ? 'A new HQ' : sum.name} just finished building.`, mine ? 'good' : '', mine ? 5000 : 3000);
+    const nm = sum.name === 'Coming soon' ? 'Your HQ' : sum.name;
+    if (mine) toast(`${nm} is built. Walk up to the door to go in.`, 'good', 9000,
+      { label: 'Share on X', href: xIntent(`${nm === 'Your HQ' ? 'Our' : nm + "'s"} HQ just went up in Business City, an open-world 3D city of startups. Walk in:`, hqLink(bid)) });
+    else toast(`${nm === 'Your HQ' ? 'A new HQ' : nm} just finished building.`, '', 3000);
   }
 }
+
+// Sharing to X: the HQ's crawlable page on the live server (it carries the preview card), the #b- link in the demo.
+const xIntent = (text, url) => `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`;
+const hqLink = (bid) => api.mode === 'server' ? `${location.origin}/b/${bid}` : app.shareUrl(bid);
 
 function syncWorld() {
   const live = new Set();
@@ -548,7 +555,9 @@ function onGame(ev) {
     const best = gameBest(id), pb = !best || ev.ms < best;
     if (pb) try { localStorage.setItem('bc.best.' + id, String(ev.ms)); } catch {}
     engine.fx('done'); burst(scene, player.position, 4);
-    toast(ev.type === 'finish' ? `Finished the Downtown Sprint in ${fmtTime(ev.ms)}${ev.hits ? ` with ${ev.hits} hit${ev.hits === 1 ? '' : 's'}` : ', a clean lap'}${pb ? ' · personal best!' : ''}` : `Delivered to ${ev.to.name} with ${Math.ceil(ev.left)} s to spare${pb ? ' · personal best!' : ''}`, 'good', 6000);
+    const brag = ev.type === 'finish' ? `I drove the Downtown Sprint in Business City in ${fmtTime(ev.ms)}${ev.hits ? '' : ' without a scratch'}. Beat that:` : `I delivered a parcel across Business City in ${fmtTime(ev.ms)} on a scooter. Beat that:`;
+    toast(ev.type === 'finish' ? `Finished the Downtown Sprint in ${fmtTime(ev.ms)}${ev.hits ? ` with ${ev.hits} hit${ev.hits === 1 ? '' : 's'}` : ', a clean lap'}${pb ? ' · personal best!' : ''}` : `Delivered to ${ev.to.name} with ${Math.ceil(ev.left)} s to spare${pb ? ' · personal best!' : ''}`, 'good', pb ? 9000 : 6000,
+      pb ? { label: 'Share on X', href: xIntent(brag, location.href.split('#')[0]) } : undefined);
     if (app.me && api.race) api.race(ev.ms, id).then((r) => {
       if (r?.coins) { toast(`Courier pay: +${r.coins} coins`, 'good', 4000); app.refreshMe(); }
       if (r?.rank) toast(`You are #${r.rank} on this week's ${C.name} board.`, 'good', 5000);
@@ -673,7 +682,8 @@ function onRing(ev) {
   else if (ev.type === 'ring') burst(scene, player.position, 1);
   else if (ev.type === 'finish') {
     el.hidden = true; burst(scene, player.position, 4);
-    toast(`Finished the Sky Rings in ${(ev.ms / 1000).toFixed(1)} s${ev.pb ? ' · personal best!' : ''}`, 'good', 6000);
+    toast(`Finished the Sky Rings in ${(ev.ms / 1000).toFixed(1)} s${ev.pb ? ' · personal best!' : ''}`, 'good', ev.pb ? 9000 : 6000,
+      ev.pb ? { label: 'Share on X', href: xIntent(`I flew a jet through all 14 Sky Rings over Business City in ${(ev.ms / 1000).toFixed(1)} s. Beat that:`, location.href.split('#')[0]) } : undefined);
     if (app.me && api.race) api.race(ev.ms).then((r) => { app.questDone(r); if (r && r.rank) toast(`You are #${r.rank} on this week's Sky Rings board.`, 'good', 5000); }).catch(() => {});
   } else if (ev.type === 'timeout') { el.hidden = true; toast('Race timed out. Fly through START to try again.', '', 3500); }
 }

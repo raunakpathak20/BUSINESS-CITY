@@ -1,0 +1,10 @@
+node_modules
+public
+dist
+data
+.env
+.env.*
+!.env.example
+*.zip
+.git
+docs/screenshots

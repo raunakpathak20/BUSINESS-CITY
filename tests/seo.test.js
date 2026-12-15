@@ -90,3 +90,21 @@ test('external product arrivals exclude link previews, samples and internal visi
   await get(path, 200, { referer:'https://social.example/feed' });
   assert.deepEqual(arrivals, [b.id]);
 });
+
+test('legal pages show the business details from the environment and flag missing ones', async t => {
+  const { legalInfo } = await import('../server/legal.js');
+  const app = express();
+  const legal = legalInfo({ LEGAL_NAME: 'Example Ventures Pvt Ltd', SUPPORT_EMAIL: 'help@city.example' });
+  assert.deepEqual(legal.missing, ['BUSINESS_ADDRESS']);
+  mountSeo(app, { db: E.emptyDB(), E, now:()=>NOW, publicUrl:'https://city.example', onArrival(){}, legal });
+  const server = app.listen(0,'127.0.0.1'); await once(server,'listening'); t.after(()=>server.close());
+  const get = async (p) => { const r = await fetch('http://127.0.0.1:' + server.address().port + p); assert.equal(r.status, 200, p); return r.text(); };
+  for (const p of ['/terms', '/privacy', '/refunds', '/contact', '/guidelines']) {
+    const html = await get(p);
+    assert.match(html, /Example Ventures Pvt Ltd|help@city\.example/, p);
+    assert.match(html, /href="\/refunds"/, p + ' footer links');
+  }
+  assert.match(await get('/contact'), /\[registered address\]/);
+  assert.match(await get('/refunds'), /₹499 for 30 days/);
+  assert.match(await get('/sitemap.xml'), /city\.example\/privacy/);
+});

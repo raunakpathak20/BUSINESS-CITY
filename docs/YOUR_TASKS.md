@@ -6,7 +6,7 @@ The software is built. These steps need your identity, your money, your signatur
 - [ ] **Final name and trademark.** "Business City" is a working title and generic, so it is hard to trademark. Pick a distinctive name, search it on the IP India trademark registry (ipindia.gov.in), and file in Class 35, 41 and 42.
 - [ ] **Buy the domain** for that name.
 - [ ] **Register the company** (Private Limited is best for raising money), then PAN, GST registration and a current bank account. Razorpay needs these for KYC.
-- [ ] **Have a lawyer write and approve:** Terms of Service, Privacy Policy (Digital Personal Data Protection Act 2023), Refund and Cancellation Policy (Razorpay requires one), Marketplace Terms for startup sales, and Community Guidelines.
+- [ ] **Have a lawyer check** the built-in templates at `/terms`, `/privacy`, `/refunds`, `/contact` and `/guidelines` (`server/legal.js`), and fill in `LEGAL_NAME`, `SUPPORT_EMAIL`, `SUPPORT_PHONE`, `BUSINESS_ADDRESS` and `GRIEVANCE_OFFICER` in the server's `.env`. Razorpay checks these pages before it turns on live payments. Marketplace Terms for startup sales still need writing.
 - [ ] **Appoint a Grievance Officer** and publish their name and contact on the site, as required for intermediaries under India's IT Rules 2021.
 - [ ] **Confirm coins are legal as designed**: no cash value, cannot be bought, cannot be withdrawn. Keep it that way.
 - [ ] **Pick an escrow partner** for startup sales (for example a licensed escrow provider) and sign the 3% success-fee terms. Do not hold buyers' money yourself.
@@ -19,8 +19,9 @@ The software is built. These steps need your identity, your money, your signatur
 - [ ] **Decide final prices.** Mine are starting points in `shared/config.js` (`SKUS`). Change only that file.
 
 ## 3. Hosting (week 2)
-- [ ] Choose a host in Mumbai or another Indian region (for example DigitalOcean Bangalore, AWS Mumbai, Railway or Render). One small server (2 vCPU, 4 GB) is enough to start.
-- [ ] Follow `docs/DEPLOY.md`: set the environment variables, run `npm ci && npm run build && npm start` behind HTTPS.
+- [ ] Create an **Oracle Cloud Always Free** account with Mumbai or Hyderabad as the home region and start an Ubuntu Arm VM (free; needs a card for verification). Steps in `docs/HOSTING.md`.
+- [ ] Point a domain at it (a free subdomain like `city.fynxiq.com` is fine to start) and run `deploy/setup-ubuntu.sh` with `DOMAIN` and `REPO`.
+- [ ] In `/opt/business-city/.env` set **`RESIDENT_OWNER_EMAIL`** to the email you will sign up with: ListIQ and FynxIQ move to your account when you sign in.
 - [ ] Set a long random `ADMIN_TOKEN` and keep it private.
 - [ ] Turn on daily server backups (the app also writes `data/backups/`). Copy them off the server weekly.
 - [ ] Keep `SEED_DEMO=0` in production so the fictional sample startups never appear as real ones.
@@ -45,7 +46,8 @@ The software is built. These steps need your identity, your money, your signatur
 
 ## 6. Running it (every week)
 - [ ] Review **reports** daily: `GET /api/admin/overview` with your admin token; take down bad HQs with `POST /api/admin/buildings/<id>/archive`.
-- [ ] Post the **City Ledger** highlights weekly (openings, crowns, pitch winner) on LinkedIn and X.
+- [ ] Post the **City Ledger** highlights weekly (openings, crowns, pitch winner, race leaders) on LinkedIn and X. Plan and drafts: `docs/LAUNCH_X.md`.
+- [ ] When the founding plots run out, open the next phase with `POST /api/admin/phase` (see `docs/DEPLOY.md`). Waitlisted founders get 48 hours' first pick.
 - [ ] Review new **City screen ads** (`GET /api/admin/overview` lists active ones; `POST /api/admin/screen-ads/<building id>/remove` takes one down). Take down anything misleading: you are the publisher, and ASCI expects ads to be honest and labelled.
 - [ ] Test on **real phones** (low-end Android especially) and tell me what feels slow. Phones start in **Fast** graphics; the HD button turns on bloom and sharper shadows. Tell me your target phone and I will tune traffic and pedestrian counts for it.
 - [ ] Check new **City Deals** weekly: a deal marked "free" must need no purchase. Archive HQs that mislead.

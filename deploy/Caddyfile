@@ -1,0 +1,13 @@
+# Caddy gets and renews the HTTPS certificate on its own.
+# Replace businesscity.example with your domain (and keep the www line only if you point www too).
+# Copy to /etc/caddy/Caddyfile, then: sudo systemctl reload caddy
+
+businesscity.example, www.businesscity.example {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+}

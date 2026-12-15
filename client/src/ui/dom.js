@@ -44,9 +44,16 @@ export function modal(html, mount) {
   });
 }
 
-export function toast(text, kind = '', ms = 3800) {
+// action (optional): { label, href } opens a link in a new tab, { label, onClick } runs a function.
+export function toast(text, kind = '', ms = 3800, action) {
   const t = document.createElement('div');
   t.className = 'toast ' + kind; t.textContent = text; t.setAttribute('role', 'status');
+  if (action) {
+    const a = document.createElement(action.href ? 'a' : 'button');
+    a.className = 'tAct'; a.textContent = action.label;
+    if (action.href) { a.href = action.href; a.target = '_blank'; a.rel = 'noopener'; } else a.onclick = action.onClick;
+    t.appendChild(a);
+  }
   $('#toasts').appendChild(t);
   setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 400); }, ms);
 }
