@@ -9,15 +9,28 @@ const _c = new THREE.Color();
 
 // Shared materials for merged parts. Vertex colours carry the colour of each part.
 export const KIT_MATS = {
-  matte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.02 }),
-  metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.75 }),
+  matte: new THREE.MeshLambertMaterial({ vertexColors: true }),
+  metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.52 }),
   glass: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.06, metalness: 0.9, envMapIntensity: 1.2 }),
   glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
   double: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.05, side: THREE.DoubleSide }),
-  leaf: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, flatShading: true }),
+  leaf: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
 };
 // Glowing parts (neon, lamps, LEDs) get brighter at night; with bloom they bleed light like the real thing.
 export function setGlowLevel(f) { KIT_MATS.glow.color.setScalar(0.75 + f * 1.1); }
+
+// Limit a solid city's draw batches to a few blocks at a time. Three.js can
+// then skip whole streets behind the camera in both colour and shadow passes.
+export function cityTiles(parts, locate, size = 250) {
+  const tiles = new Map();
+  for (const part of parts) {
+    const [x, z] = locate(part);
+    const key = Math.floor(x / size) + '/' + Math.floor(z / size);
+    if (!tiles.has(key)) tiles.set(key, []);
+    tiles.get(key).push(part);
+  }
+  return tiles.values();
+}
 
 export class Kit {
   constructor() { this.parts = {}; }
@@ -37,16 +50,20 @@ export class Kit {
   box(w, h, d, color, at = {}, mat) { return this.add(new THREE.BoxGeometry(w, h, d), color, mat, at); }
   cyl(rt, rb, h, seg, color, at = {}, mat) { return this.add(new THREE.CylinderGeometry(rt, rb, h, seg), color, mat, at); }
   sphere(r, color, at = {}, mat, ws = 10, hs = 8) { return this.add(new THREE.SphereGeometry(r, ws, hs), color, mat, at); }
-  // Merge into one mesh per material. Returns a Group (empty if nothing was added).
-  build({ shadow = true, receive = true } = {}) {
+  // Merge into one mesh per material, optionally per tile for citywide geometry.
+  build({ shadow = true, receive = true, tiled = false } = {}) {
     const grp = new THREE.Group();
     for (const [mat, list] of Object.entries(this.parts)) {
       if (!list.length) continue;
-      const g = mergeGeometries(list, false);
-      list.forEach((x) => x.dispose());
-      const mesh = new THREE.Mesh(g, KIT_MATS[mat]);
-      mesh.castShadow = shadow && mat !== 'glow'; mesh.receiveShadow = receive;
-      grp.add(mesh);
+      const batches = tiled && list.length > 500
+        ? cityTiles(list, g => [g.attributes.position.getX(0), g.attributes.position.getZ(0)])
+        : [list];
+      for (const batch of batches) {
+        const mesh = new THREE.Mesh(mergeGeometries(batch, false), KIT_MATS[mat]);
+        batch.forEach(g => g.dispose());
+        mesh.castShadow = shadow && mat !== 'glow'; mesh.receiveShadow = receive;
+        grp.add(mesh);
+      }
     }
     this.parts = {};
     return grp;

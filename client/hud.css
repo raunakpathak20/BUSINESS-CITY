@@ -1,0 +1,334 @@
+/* Main city controls. Keep the view centre clear for the vehicle and the route. */
+:root {
+  --edge: clamp(14px, 1.65vw, 28px);
+  --bar: 52px;
+  --glass: rgba(12, 26, 39, .91);
+  --stroke: rgba(226, 245, 255, .19);
+  --shadow: 0 4px 16px #06142626, 0 1px 3px #06142620;
+}
+.ic { flex: none; vertical-align: middle }
+[data-icon], .round { display: inline-grid; place-items: center; flex: none }
+.cityMark { color: var(--mint); flex: none }
+#loading {
+  position: fixed; inset: 0; z-index: 50;
+  display: flex; flex-direction:column; align-items:center; justify-content:space-between;
+  background: linear-gradient(180deg,#06172983,transparent 40%,transparent 60%,#061321eb),
+    url(ARRIVAL_IMAGE) center/cover #193447;
+  color: #fff; text-align:center; padding:clamp(30px,9vh,100px) 12px clamp(20px,6vh,80px);
+}
+.arrivalTitle { display:flex; align-items:center; gap:.25em; font-size:clamp(32px,5vw,78px);
+  font-weight:810; letter-spacing:-.06em; filter:drop-shadow(0 4px 16px #00112177) }
+.arrivalTitle svg {width:1.08em; height:1.25em}
+.arrivalInfo {display:grid; gap:14px; justify-items:center; font-size:14px; font-weight:580}
+#loadState {background:var(--glass); padding:13px 23px; border:1px solid var(--stroke);
+  border-radius:14px; max-width:420px; box-shadow:var(--shadow)}
+#loading:not(.unavailable) #loadState::after { content:""; display:block; margin-top:10px; width:100%; height:3px;
+  border-radius:3px; background:linear-gradient(90deg,#314655 20%,var(--mint),#314655 80%) 0 0/200% 100%;
+  animation: loading 1.15s infinite alternate ease-in-out }
+.arrivalInfo nav {display:flex; flex-wrap:wrap; justify-content:center; gap:4px; padding:4px;
+  border-radius:12px; background:#0b1c2bdf; border:1px solid var(--stroke)}
+.arrivalInfo a {color:#e5faff; font-size:13px; padding:7px 11px; text-decoration:none; border-radius:8px}
+.arrivalInfo a:hover,.arrivalInfo a:focus-visible {color:#082939; background:var(--mint)}
+@media (max-height:460px) { #loading {padding:10px 7px} .arrivalInfo {gap:5px} }
+@keyframes loading { to { background-position: 100% } }
+#top button, #tools button, #mapBtn, .qm, #drive button, #flightCard button, #controlsBtn {
+  appearance: none; display: inline-flex; align-items: center; justify-content: center;
+  gap: 8px; white-space: nowrap; font-size: 14px; line-height: 1.2; font-weight: 600;
+  transition: color .16s, background .16s, box-shadow .16s, transform .16s;
+}
+.glass, #flightCard, .placePin, .speedo, .floors, .iact, .ihead, .ihint, #prompt, #raceHud {
+  color: white; background: var(--glass); border: 1px solid var(--stroke);
+  box-shadow: var(--shadow); border-radius: 16px;
+  -webkit-backdrop-filter: blur(15px); backdrop-filter: blur(15px);
+}
+.glass button:not(.cta), #flightCard button:not(.cta) { background: none; border: none; border-radius: 10px; color: inherit }
+.glass button:not(.cta):hover, #flightCard button:not(.cta):hover, .glass button[aria-expanded=true] { background: #e4f3ff1c }
+button.glass:hover { background: #1b3648 }
+button.cta, #drive .mode.on { background: var(--mint); color: #0a2a2a; border: 0 }
+button.cta:hover, #drive .mode.on:hover { background: #88ffd8 }
+#top {
+  position: fixed; inset: var(--edge) var(--edge) auto; height: var(--bar); z-index: 12;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; pointer-events: none;
+}
+#top > * { pointer-events: auto }
+.brandGroup, #nav, #topActions { display: flex; align-items: center; height: 100%; flex: none }
+.brandGroup { padding: 0 15px 0 13px; gap: 14px }
+#top #brand { padding: 0; font-size: 21px; letter-spacing: -.84px; font-weight: 755; height: 100%; gap: 9px; background: none }
+#brand svg { width: 29px; height: 31px }
+#top #demoBar, #live {
+  padding: 0 0 0 13px; border-left: 1px solid var(--stroke); color: #d0dde6; border-radius: 0;
+  font-size: 12px; font-weight: 550; line-height: 20px; background: transparent; gap: 6px; white-space: nowrap;
+}
+#demoBar::before, #live::before { content: ""; width: 7px; height: 7px; background: var(--mint); border-radius: 50%; display: inline-block }
+#live::before { margin-right: 6px }
+#nav { padding: 5px; gap: 3px }
+#top #nav button { padding: 0 15px; height: 100%; position: relative }
+#nav .ic { color: #e3eef6 }
+#topActions { gap: 11px; height: 46px }
+#top .round { position: relative; height: 100%; aspect-ratio: 1; padding: 0; border-radius: 50% }
+#top #myHq { height: 100%; padding: 0 18px; gap: 6px; border-radius: 14px; font-weight: 700; box-shadow: var(--shadow) }
+#myHq svg { stroke-width: 2.35 }
+#account { font-weight: 750 }
+#saved.hasSaved::after { content: ""; position: absolute; right: 2px; top: 1px; width: 9px; height: 9px; background: var(--mint); border: 2px solid #163143; border-radius: 50% }
+#saved.hasSaved svg, .saveItem[aria-pressed=true] svg { fill: currentColor }
+#saved.hasSaved svg { color: var(--mint) }
+#top #mobileMore, #top .compact { display: none }
+#moreMenu { position: absolute; right: max(230px,calc(50% - 245px)); top: calc(100% + 9px); padding: 7px; min-width: 212px; max-height: calc(100dvh - 100px); overflow-y: auto }
+#top #moreMenu button { width: 100%; height: 40px; padding: 0 11px; justify-content: flex-start; gap: 12px; font-size: 13px }
+#moreMenu .ic { color: #afc6d7 }
+#coinBtn { color: var(--mint) !important }
+#questMini { position: fixed; top: calc(var(--edge) + var(--bar) + 14px); left: var(--edge); z-index: 5 }
+#questMini .qm { padding: 11px 13px; gap: 12px; border-radius: 15px; text-align: left }
+.qm > i { display: grid; place-items: center; height: 34px; width: 34px; border-radius: 10px; color: var(--mint); background: #5ff0c01a }
+.qm span { display: flex; gap: 18px; align-items: center; font-weight: 670; letter-spacing: -.2px }
+.qm small { color: #c5d6e1; font-size: 12px; font-weight: 550; margin-left: auto }
+.qm > .ic { color: #cad7df }
+.segments { display: flex; gap: 4px; margin-top: 7px }
+.segments i { display: block; flex: 1; height: 4px; border-radius: 4px; background: #ffffff40 }
+.segments .filled { background: var(--mint) }
+#pins { position: fixed; inset: 0; z-index: 3; pointer-events: none; overflow: hidden }
+.placePin {
+  pointer-events: auto; position: absolute; left: 0; top: -19px;
+  display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px;
+  border-radius: 12px; font-size: 13px; font-weight: 620; letter-spacing: -.12px;
+  white-space: nowrap; background: rgba(12, 24, 38, .88);
+  box-shadow: 0 2px 8px #0003; border-color: #ffffff47;
+}
+.placePin span { overflow: hidden; max-width: 154px; text-overflow: ellipsis }
+.placePin i { display: grid; place-items: center; height: 25px; width: 25px; border-radius: 8px; background: var(--pin); color: #fff }
+.placePin::before, .placePin::after { content: ""; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); background: white; box-shadow: 0 1px 4px #08101d50 }
+.placePin::before { height: 18px; width: 1.5px }
+.placePin::after { margin-top: 15px; width: 6px; height: 6px; border-radius: 50%; border: 1px solid white; background: var(--pin) }
+.placePin:hover, .placePin:focus-visible { background: #061423; border-color: var(--mint) }
+#tools { position: fixed; right: var(--edge); top: 48%; transform: translateY(-50%); display: grid; gap: 3px; padding: 5px; z-index: 5; border-radius: 18px }
+#tools button { width: 40px; height: 40px; padding: 0 }
+#tools button[aria-pressed="true"] { color: var(--mint) }
+#mapWidget { z-index: 5; position: fixed; bottom: var(--edge); left: var(--edge); width: 213px; padding: 5px; border-radius: 19px }
+#minimap { display: block; width: 100%; height: auto; cursor: pointer; border-radius: 14px; background: #162938 }
+#mapWidget #mapBtn { width: 100%; justify-content: flex-start; padding: 6px 7px 2px; height: 35px; font-size: 13px; gap: 6px }
+#mapBtn i:first-child { color: var(--mint) }
+#mapBtn i:last-child { margin-left: auto; color: #cddee9 }
+#where { overflow: hidden; text-overflow: ellipsis }
+#drive {
+  position: fixed; bottom: var(--edge); left: 50%; transform: translateX(-50%);
+  z-index: 6; display: flex; flex-direction: column; gap: 13px; align-items: center; pointer-events: none;
+}
+#drive > * { pointer-events: auto }
+#drive .modes { padding: 7px; display: flex; align-items: center; gap: 4px; border-radius: 20px }
+#drive .mode { flex: none; min-width: 66px; height: 57px; flex-direction: column; gap: 5px; font-size: 12px; border-radius: 13px; padding: 0 10px }
+#drive .mode.on { font-weight: 720 }
+.modes .sep { height: 29px; border-left: 1px solid var(--stroke); margin: 0 5px }
+#drive [data-t="tour"] { height: 48px; padding: 0 13px 0 10px }
+[data-t="tour"] .ic { color: var(--mint) }
+#drive #flightToggle { border-radius: 22px; padding: 9px 14px; gap: 9px; font-size: 13px }
+#flightToggle svg { color: var(--mint); fill: currentColor }
+#flightToggle kbd { min-width: 21px; background: #ffffff1a; border-radius: 5px; border: 1px solid var(--stroke); padding: 2px 4px; font: 650 12px Inter,sans-serif; color: #f6fbff }
+#prompt { bottom: calc(var(--edge) + 90px); border-radius: 20px; font-size: 14px; white-space: nowrap; max-width: 90vw; overflow: hidden; text-overflow: ellipsis }
+body:has(#flightToggle) #prompt { bottom: calc(var(--edge) + 138px) }
+#readouts { position: fixed; right: var(--edge); bottom: var(--edge); z-index: 5; display: grid; justify-items: end; gap: 11px }
+.speedo { display: flex; gap: 17px; padding: 12px 17px; font-variant-numeric: tabular-nums }
+.speedo > div { display: flex; align-items: center; gap: 5px }
+.speedo > div + div { border-left: 1px solid var(--stroke); padding-left: 14px }
+.speedo .ic { color: var(--mint); margin-right: 2px }
+.speedo b { font-size: 18px; line-height: 1.25; font-weight: 680; letter-spacing: -.4px }
+.speedo span { font-size: 12px; color: #d0dfea; margin-top: 3px }
+#gear { font-size: 13px; color: #b8cedb; margin-right: 2px }
+#readouts #controlsBtn { font-size: 13px; padding: 10px 14px; border-radius: 13px }
+#flightCard { position: fixed; top: calc(var(--edge) + var(--bar) + 15px); left: 50%; transform: translateX(-50%); z-index: 7; width: min(335px, 90vw); padding: 15px }
+.flightInfo { display: grid; font-size: 13px; gap: 3px }
+.flightInfo b { font-size: 19px; line-height: 1.2; margin-top: 4px }
+.flightInfo span { color: #cfdee7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.flightInfo small { display: flex; gap: 6px; align-items: center; color: var(--mint); font-size: 12px; font-weight: 600 }
+.flightActions { display: flex; gap: 7px; margin-top: 12px }
+#flightCard .flightActions button:not(.cta) { width: 42px; background: #ffffff10 }
+#flightCard .cta { flex: 1 }
+#raceHud { top: calc(var(--edge) + var(--bar) + 12px) }
+body:has(#panel:not([hidden])) #pins, body:has(#moreMenu:not([hidden])) #flightCard { display: none }
+.indoors :is(#tools,#readouts,#mapWidget,#pins,#questMini,#drive,#flightCard,#raceHud) { display: none }
+#interiorHud { inset: calc(var(--edge) + var(--bar) + 14px) var(--edge) var(--edge) }
+.ihead { padding: 12px 17px; gap: 1px; max-width: min(360px, 47vw) }
+.ihead b { font-size: 18px; font-weight: 680 }
+.ihead span { font-size: 13px; color: #c9dae7 }
+.ihint { padding: 12px 15px; font-size: 12px; color: #e7f1f8 }
+.floors { padding: 6px; max-height: 55vh }
+.floors button { background: #ffffff0d; font-size: 14px; width: 40px; height: 40px }
+.iact { padding: 7px; gap: 5px; width: max-content; max-width: 100% }
+.iact .btn { background: transparent; border: 0; color: white; font-size: 13px; gap: 7px }
+.iact .btn.primary { color: var(--ink); background: var(--mint) }
+.iact .btn:hover { background: #ffffff18; color: white }
+#joy { background: #0b182b65; border-color: #ffffff7d; width: 106px; height: 106px }
+#joyKnob { width: 42px; height: 42px }
+
+
+@media (max-width: 1060px) {
+  :root { --edge: 15px; --bar: 47px }
+  .brandGroup { padding: 0 11px; gap: 9px }
+  #top #brand { font-size: 18px; gap: 6px }
+  #brand svg { width: 24px }
+  #top #nav button { padding: 0 9px; font-size: 13px }
+  #topActions { gap: 7px; height: 42px }
+  #top #myHq { padding: 0 12px; font-size: 13px; height: 42px }
+  #mapWidget { width: 177px }
+  #drive .mode { min-width: 55px; font-size: 11px; padding: 0 7px }
+  #drive [data-t="tour"] { font-size: 13px; padding: 0 8px }
+  .speedo { padding: 10px; gap: 9px }
+  .speedo > div + div { padding-left: 9px }
+  .speedo b { font-size: 16px }
+  #tools button { width: 37px; height: 37px }
+}
+@media (max-width: 896px) {
+  :root { --edge: 12px; --bar: 43px }
+  #top { gap: 6px }
+  #top #account, #top #moreButton, #top #nav [data-nav="jobs"] { display: none }
+  #top #mobileMore, #top .compact { display: flex }
+  #moreMenu { right: 0 }
+  #topActions { height: 41px }
+  #top #nav button { font-size: 13px; padding: 0 10px }
+  #mapWidget { width: 148px }
+  #mapWidget #mapBtn { font-size: 11px; padding: 4px 2px 1px; height: 28px; gap: 4px }
+  .speedo { flex-direction: column; gap: 5px }
+  .speedo > div + div { border: none; padding: 0 }
+  #drive .mode { min-width: 50px; height: 52px }
+  #drive [data-t="tour"] { flex-direction: column; font-size: 11px; gap: 5px }
+  .qm > i { width: 28px; height: 28px }
+  #questMini .qm { font-size: 13px; padding: 8px 10px; gap: 8px }
+  .qm span { gap: 10px }
+  #top #demoBar, #live { font-size: 11px; padding-left: 8px }
+  #raceHud { font-size: 12px; top: 73px }
+  #flightCard { max-width: 280px; padding: 12px }
+}
+@media (pointer: coarse) {
+  #joy { left: var(--edge); bottom: calc(var(--edge) + 93px) }
+  #mapWidget { width: 135px }
+  #mapWidget #mapBtn { font-size: 11px; height: 28px; padding: 2px; gap: 4px }
+  #controlsBtn { display: none !important }
+  #mapWidget { bottom: auto; top: calc(var(--edge) + var(--bar) + 78px) }
+  .brakeBtn { bottom: calc(var(--edge) + 96px); right: var(--edge) }
+  #prompt kbd { display: none }
+  #hover { display: none }
+}
+@media (max-width: 690px) {
+  :root { --edge: 11px; --bar: 42px }
+  #top { justify-content: space-between }
+  #top #nav { position: absolute; top: 51px; right: 0; height: 41px; gap: 0; padding: 2px; border-radius: 13px }
+  #top #nav button { gap: 5px; font-size: 12px; padding: 0 9px }
+  #nav svg { width: 16px; height: 16px }
+  #top #myHq { height: 39px; padding: 0 10px; border-radius: 12px; gap: 4px; font-size: 12px }
+  #topActions { height: 39px; gap: 6px }
+  #top #brand { font-size: 16px; letter-spacing: -.6px }
+  #brand svg { width: 20px }
+  .brandGroup { padding: 0 10px; gap: 7px; border-radius: 13px }
+  #top #demoBar, #live { font-size: 10px; gap: 4px; padding-left: 7px }
+  #demoBar::before { width: 5px; height: 5px }
+  #questMini { top: calc(var(--edge) + 51px) }
+  #questMini .qm { height: 41px; border-radius: 13px; font-size: 12px; gap: 7px; padding: 0 9px }
+  .qm > i { width: 20px; height: 22px; background: none }
+  .qm > .ic { display: none }
+  .qm small { font-size: 11px }
+  .segments { margin-top: 4px; gap: 3px }
+  .segments i { height: 3px }
+  #moreMenu { top: 49px; width: 219px; max-height: calc(100dvh - 78px) }
+  #tools { top: 43%; padding: 3px; gap: 2px; border-radius: 14px }
+  #tools button { width: 35px; height: 37px }
+  #tools .ic { width: 18px }
+  .placePin { font-size: 11px; gap: 5px; padding: 3px 8px 3px 3px; border-radius: 10px }
+  .placePin i { width: 21px; height: 21px }
+  .placePin span { max-width: 107px }
+  #drive { gap: 10px; bottom: max(var(--edge),env(safe-area-inset-bottom)) }
+  #drive .modes { padding: 5px; gap: 1px; border-radius: 17px }
+  #drive .mode { min-width: min(14.3vw, 60px); height: 51px; gap: 4px; font-size: 11px; padding: 0 5px; border-radius: 11px }
+  #drive [data-t="tour"] { font-size: 11px; padding: 0 7px }
+  #drive #flightToggle { font-size: 12px; padding: 9px 12px }
+  #mapWidget { width: 107px; padding: 3px; border-radius: 13px; top: calc(var(--edge) + 101px); bottom: auto }
+  #minimap { border-radius: 10px }
+  #mapWidget #mapBtn { font-size: 10px; height: 23px; padding: 2px }
+  #mapBtn i:first-child { display: none }
+  #mapWidget #mapBtn .ic { width: 12px }
+  #readouts { bottom: calc(var(--edge) + 83px) }
+  #readouts #controlsBtn { display: none }
+  .speedo { padding: 8px 9px; font-size: 12px; border-radius: 13px }
+  .speedo b { font-size: 14px }
+  .speedo .ic { width: 15px; height: 15px; margin: 0 }
+  .speedo span { font-size: 10px; margin-top: 1px }
+  .speedo > div { gap: 3px }
+  #joy { bottom: calc(var(--edge) + 83px); width: 88px; height: 88px }
+  #joyKnob { width: 36px; height: 36px }
+  .brakeBtn { bottom: calc(var(--edge) + 166px); width: 66px; height: 66px }
+  #flightCard { top: calc(var(--edge) + 102px); max-width: 302px }
+  .flightInfo b { font-size: 16px }
+  .flightInfo span { font-size: 12px }
+  .flightActions { margin-top: 8px }
+  #flightCard button { min-height: 34px }
+  #raceHud { top: 116px; width: max-content; max-width: 85vw }
+  body:has(#flightCard:not([hidden]), #raceHud:not([hidden])) #mapWidget { display: none }
+  #prompt, body:has(#flightToggle) #prompt { bottom: calc(var(--edge) + 182px); padding: 10px 15px; font-size: 13px }
+  .indoors #nav { display: none }
+  #interiorHud { inset: calc(var(--edge) + 52px) var(--edge) var(--edge) }
+  .ihead { max-width: calc(100vw - 22px); padding: 10px 13px }
+  .ihead b { font-size: 15px }
+  .ihead span { font-size: 12px; max-width: 80vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .floors { top: 39%; gap: 3px; max-height: 42vh; padding: 4px }
+  .floors button { width: 34px; height: 34px; font-size: 13px }
+  .iact { padding: 5px; gap: 2px }
+  .iact .btn { min-height: 37px; padding: 5px 9px; font-size: 12px }
+  .iact .ic { width: 15px }
+  .indoors #joy { bottom: 119px }
+  #toasts { top: 115px; font-size: 12px; pointer-events: none }
+}
+@media (min-width: 390px) and (max-width: 432px) {
+  #top #myHq svg { display: none }
+  .brandGroup { padding: 0 8px }
+  #top #brand { font-size: 15px }
+}
+@media (max-width: 389px) {
+  #top #myHq span { display: none }
+  #top #myHq { border-radius: 50%; width: 39px }
+  #top #nav button { padding: 0 6px }
+  #questMini .qm { padding: 0 7px }
+  .qm span { gap: 6px }
+  .brandGroup { padding: 0 8px }
+}
+@media (max-width: 349px) {
+  .qm > i, #top #nav [data-nav="deals"] svg, #brand svg { display:none }
+  #top #brand { font-size: 14px }
+  #top #demoBar::before { display: none }
+}
+@media (max-height: 550px) {
+  :root { --edge: 9px; --bar: 40px }
+  #mapWidget { top: auto; bottom: 9px; width: 115px; padding: 3px }
+  #tools { gap: 0; padding: 2px; top: 43% }
+  #tools button { width: 35px; height: 33px }
+  #drive .mode { height: 43px; gap: 2px }
+  #drive .modes { padding: 4px }
+  #drive { gap: 6px }
+  #drive #flightToggle { padding: 6px 10px }
+  #joy { left: 132px; bottom: var(--edge); width: 76px; height: 76px }
+  .brakeBtn { right: 114px; bottom: var(--edge); width: 60px; height: 60px }
+  #readouts { bottom: var(--edge) }
+  #controlsBtn { display: none !important }
+  #flightCard { left: var(--edge); transform: none; top: 61px; width: 203px; padding: 8px }
+  .flightInfo span, #flightCard .cta .ic, .ihint { display:none }
+  .flightInfo b { font-size: 14px }
+  .flightInfo small { font-size: 10px }
+  .flightActions { margin-top: 6px }
+  #flightCard .cta { min-height: 32px; padding: 4px; font-size: 12px }
+  body:has(#flightCard:not([hidden])) #questMini { display: none }
+  #prompt, body:has(#flightToggle) #prompt { bottom: 108px; min-height: 33px; padding: 6px 14px }
+  #interiorHud { top: 56px }
+  .ihead { max-width: 40vw; padding: 5px 10px }
+  .ihead b { font-size: 14px }
+  .ihead span { display: none }
+  .floors { top: 46%; display: flex; flex-direction: column; max-height: 45vh }
+  .floors button { flex: none; width: 33px; height: 33px }
+  .indoors #joy { left: 10px; bottom: 10px }
+  .iact { max-width: calc(100% - 170px); gap: 2px; padding: 4px }
+  .iact .btn { font-size: 11px; padding: 6px 10px; min-height: 34px }
+  #moreMenu { max-height: calc(100dvh - 78px) }
+  #toasts { top: 64px; font-size: 12px; pointer-events: none }
+}
+@media (max-height: 550px) and (max-width: 775px) {
+  #mapWidget { top: calc(var(--edge) + 105px); bottom: auto; width: 97px }
+  #mapWidget #mapBtn { font-size: 10px; height: 22px }
+  #joy { left: var(--edge) }
+  #drive { bottom: var(--edge) }
+}

@@ -99,7 +99,7 @@ export function createDrops(scene) {
     update(dt, t, pos, reach) {
       let hit = null;
       for (const [bid, c] of crates) {
-        c.g.visible = !c.taken;
+        c.g.visible = !c.taken; c.beam.visible = !!pos;
         if (c.taken) continue;
         c.coin.rotation.z = t * 2.4; c.coin.position.y = 1.35 + Math.sin(t * 2.2 + c.x) * 0.12;
         const s = 1 + ((t * 0.8 + c.x * 0.01) % 1) * 0.6; c.ring.scale.set(s, 1, s); c.ring.material.opacity = 0.7 * (1.6 - s) / 0.6;

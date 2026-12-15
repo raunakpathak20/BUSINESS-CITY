@@ -15,7 +15,7 @@ function tex(c, repeat) {
 export function facadeTexture(template, primary, accent, lit = false) {
   const key = `f:${template}:${primary}:${accent}:${lit}`;
   if (cache.has(key)) return cache.get(key);
-  const c = canvas(128, 64), g = c.getContext('2d');
+  const c = canvas(128, 64), g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = primary; g.fillRect(0, 0, 128, 64);
   const win = lit ? '#ffe9a8' : '#24303c';
   const glass = lit ? '#ffd770' : 'rgba(20,40,60,0.55)';
@@ -59,7 +59,7 @@ function wrapText(g, text, x, y, maxW, lh, maxLines) {
 }
 
 export function signTexture(name, accent, statusLabel, statusColor) {
-  const c = canvas(512, 128), g = c.getContext('2d');
+  const c = canvas(512, 128), g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, 512, 128);
   g.fillStyle = accent; g.fillRect(0, 0, 14, 128);
   g.fillStyle = '#111'; g.font = '700 46px "Space Grotesk", Inter, system-ui, sans-serif'; g.textBaseline = 'middle';
@@ -76,7 +76,7 @@ export function signTexture(name, accent, statusLabel, statusColor) {
 }
 
 export function boardTexture(lines, accent = '#111') {
-  const c = canvas(512, 256), g = c.getContext('2d');
+  const c = canvas(512, 256), g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, 512, 256);
   g.fillStyle = accent; g.fillRect(0, 0, 512, 60);
   g.fillStyle = '#fff'; g.font = '700 32px "Space Grotesk", Inter, sans-serif'; g.textBaseline = 'middle';
@@ -87,7 +87,7 @@ export function boardTexture(lines, accent = '#111') {
 }
 
 export function billboardTexture(title, sub, accent = '#2f6bff') {
-  const c = canvas(512, 256), g = c.getContext('2d');
+  const c = canvas(512, 256), g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = accent; g.fillRect(0, 0, 512, 256);
   g.fillStyle = '#fff'; g.font = '700 52px "Space Grotesk", Inter, sans-serif'; g.textBaseline = 'alphabetic';
   wrapText(g, title, 28, 90, 460, 58, 2);
@@ -97,7 +97,7 @@ export function billboardTexture(title, sub, accent = '#2f6bff') {
 }
 
 export function labelTexture(text, bg = 'rgba(17,17,17,0.82)', fg = '#fff', w = 256, h = 64, size = 28) {
-  const c = canvas(w, h), g = c.getContext('2d');
+  const c = canvas(w, h), g = c.getContext('2d', { willReadFrequently: true });
   g.font = `600 ${size}px Inter, system-ui, sans-serif`;
   let t = String(text); while (g.measureText(t).width > w - 24 && t.length > 2) t = t.slice(0, -2) + '…';
   const tw = Math.min(w - 4, g.measureText(t).width + 28);
@@ -107,33 +107,37 @@ export function labelTexture(text, bg = 'rgba(17,17,17,0.82)', fg = '#fff', w = 
 }
 
 export function productCardTexture(p, accent, img) {
-  const c = canvas(256, 320), g = c.getContext('2d');
-  g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 320);
+  const c = canvas(640, 544), g = c.getContext('2d', { willReadFrequently: true });
+  const grad = g.createLinearGradient(40,10,560,512);
+  grad.addColorStop(0,accent); grad.addColorStop(1,'#101c2f');
+  g.fillStyle=grad; g.fillRect(0,0,640,544);
   if (img) {
-    const s = Math.min(img.width, img.height);
-    g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 256, 190);
+    // Preserve the seller's framing and aspect ratio.
+    const k = Math.min(640 / img.width, 544 / img.height);
+    g.drawImage(img, (640 - img.width*k)/2, (544 - img.height*k)/2, img.width*k, img.height*k);
   } else {
-    g.fillStyle = accent; g.fillRect(0, 0, 256, 190);
-    g.fillStyle = 'rgba(255,255,255,0.92)'; g.font = '700 96px "Space Grotesk", Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText((p.name || '?').slice(0, 1).toUpperCase(), 128, 98);
-    g.textAlign = 'left';
+    const angle = [...p.name].reduce((n,a) => n + a.charCodeAt(0), 0) % 14;
+    g.save();
+    g.translate(320,219);
+    for (let i=0;i<36;i++) {
+      g.beginPath();
+      g.ellipse(0,0,63 + 2*i,157 + Math.cos(i / 6 + angle)*24, i*.078+angle,0, Math.PI*2);
+      g.strokeStyle = i % 5 ? '#98f8ff8f' : '#fffcea'; g.lineWidth = i % 5 ? 2 : 4; g.stroke();
+    }
+    g.restore();
+    g.font = '720 45px Inter, sans-serif'; g.fillStyle='#ffffff'; g.textAlign = 'center';
+    let name = p.name;
+    while (g.measureText(name).width > 580 && name.length > 4) name = name.slice(0,-2) + '…';
+    g.fillText(name,320,461);
+    g.fillStyle='#c3ece9'; g.font = '500 23px Inter, sans-serif';
+    g.fillText(p.badge || 'Explore details',320,505);
   }
-  if (p.badge) {
-    g.font = '700 18px Inter, sans-serif'; const w = g.measureText(p.badge).width + 20;
-    g.fillStyle = '#111'; g.beginPath(); g.roundRect(10, 10, w, 30, 15); g.fill();
-    g.fillStyle = '#b8f5d0'; g.textBaseline = 'middle'; g.fillText(p.badge, 20, 26);
-  }
-  g.fillStyle = '#111'; g.textBaseline = 'alphabetic'; g.font = '700 24px Inter, sans-serif';
-  let n = p.name; while (g.measureText(n).width > 232 && n.length > 3) n = n.slice(0, -2) + '…';
-  g.fillText(n, 12, 226);
-  g.font = '500 20px Inter, sans-serif'; g.fillStyle = '#444'; g.fillText(String(p.price || '').slice(0, 22), 12, 256);
-  g.fillStyle = accent; g.beginPath(); g.roundRect(12, 272, 232, 36, 18); g.fill();
-  g.fillStyle = '#fff'; g.font = '700 18px Inter, sans-serif'; g.textAlign = 'center'; g.fillText('View & buy', 128, 296);
   return tex(c);
 }
 
+
 export function logoTexture(dataUrl, fallbackText, accent, onReady) {
-  const c = canvas(256, 256), g = c.getContext('2d');
+  const c = canvas(256, 256), g = c.getContext('2d', { willReadFrequently: true });
   const t = tex(c);
   const drawFallback = () => {
     g.fillStyle = accent; g.fillRect(0, 0, 256, 256);
@@ -156,15 +160,15 @@ export function logoTexture(dataUrl, fallbackText, accent, onReady) {
 
 export function groundTextures() {
   if (cache.has('ground')) return cache.get('ground');
-  const road = canvas(128, 128), r = road.getContext('2d');
+  const road = canvas(128, 128), r = road.getContext('2d', { willReadFrequently: true });
   r.fillStyle = '#3a3d42'; r.fillRect(0, 0, 128, 128);
   for (let k = 0; k < 500; k++) { r.fillStyle = `rgba(255,255,255,${Math.random() * 0.04})`; r.fillRect(Math.random() * 128, Math.random() * 128, 2, 2); }
   r.fillStyle = '#e8e3d0'; for (let y = 0; y < 128; y += 32) r.fillRect(62, y + 4, 4, 18);
-  const plaza = canvas(128, 128), p = plaza.getContext('2d');
+  const plaza = canvas(128, 128), p = plaza.getContext('2d', { willReadFrequently: true });
   p.fillStyle = '#d9d3c7'; p.fillRect(0, 0, 128, 128);
   p.strokeStyle = 'rgba(0,0,0,0.08)'; p.lineWidth = 2;
   for (let x = 0; x <= 128; x += 32) { p.beginPath(); p.moveTo(x, 0); p.lineTo(x, 128); p.stroke(); p.beginPath(); p.moveTo(0, x); p.lineTo(128, x); p.stroke(); }
-  const grass = canvas(128, 128), q = grass.getContext('2d');
+  const grass = canvas(128, 128), q = grass.getContext('2d', { willReadFrequently: true });
   q.fillStyle = '#7fb069'; q.fillRect(0, 0, 128, 128);
   for (let k = 0; k < 900; k++) { q.fillStyle = `rgba(${Math.random() > 0.5 ? '255,255,255' : '0,40,0'},0.05)`; q.fillRect(Math.random() * 128, Math.random() * 128, 2, 3); }
   const out = { road: tex(road, true), plaza: tex(plaza, true), grass: tex(grass, true) };

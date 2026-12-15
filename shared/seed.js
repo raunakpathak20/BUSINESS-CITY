@@ -219,10 +219,14 @@ export function seedDemo(now = Date.now()) {
   const reviewers = REVIEWERS.map((n) => createUser(db, { name: n, now }));
   let rnd = 7; const rand = () => ((rnd = (rnd * 16807) % 2147483647) / 2147483647);
 
-  for (const s of STARTUPS) {
+  // Stable addresses across JS engines so a shared demo link always leads
+  // to the same showroom. A randomized sort comparator broke those links.
+  const addresses = ['003', '100', '102', '213', '312', '402', '513', '510',
+    '123', '130', '133', '422', '432', '053', '041', '240', '341', '452', '542', '450'];
+  for (const [index, s] of STARTUPS.entries()) {
     const owner = createUser(db, { name: s.name.split(' ')[0] + ' Team', now });
-    // Prefer prime plots for the first startups so the plaza looks alive.
-    const plot = plots.filter((p) => p.district === s.d && !used.has(p.id)).sort((a, b) => (a.tier === 'prime' ? -1 : 1) - (b.tier === 'prime' ? -1 : 1) || rand() - 0.5)[0];
+    const plot = plots.find(p => p.id === 'p' + addresses[index] && p.district === s.d);
+    if (!plot || used.has(plot.id)) throw new Error('Invalid sample address for ' + s.name);
     used.add(plot.id);
     const bid = 'demo' + plot.id;
     db.buildings[bid] = {
@@ -237,7 +241,7 @@ export function seedDemo(now = Date.now()) {
       name: s.name, tagline: s.tagline, floors: s.floors, roof: s.roof, website: `https://example.com/${s.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
       story: `${s.name} started with a simple question: why is this still so hard? Today we build for people who want it done right, and we show our work in public. Walk around, try our products, and tell us what you think.`,
       board: { headline: s.tagline, announcement: s.status === 'hiring' ? 'We are hiring. See the jobs board on floor 1.' : 'New this month: check floor 2.', metrics: s.metrics || [] },
-      products: s.products, team: [{ name: 'Founder', role: 'CEO' }, { name: 'Co-founder', role: 'CTO' }], jobs: s.jobs || [], perk: s.perk || null,
+      products: s.products.map((p, i) => ({ ...p, id: 'item' + (i + 1) })), team: [{ name: 'Founder', role: 'CEO' }, { name: 'Co-founder', role: 'CTO' }], jobs: s.jobs || [], perk: s.perk || null,
       screen: 'network', sign: 'fascia', ...(LOOKS[s.name] || {}), ...(SIGNS_DEMO[s.name] || {}),
     }, now - 30 * 86400000);
     db.buildings[bid].openedAt = now - Math.floor(rand() * 10 + 3) * 86400000;

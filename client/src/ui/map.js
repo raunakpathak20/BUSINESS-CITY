@@ -198,10 +198,56 @@ export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, sh
 
   // ---------- Minimap ----------
   function drawMini(cv) {
-    const g = cv.getContext('2d'), pl = getPlayer();
-    const s = 0.62; // 200 px shows about 320 m around you
-    draw(g, cv.width, cv.height, { cx: pl.x, cz: pl.z, s }, false);
+    const g = cv.getContext('2d'), { x, z, yaw } = getPlayer();
+    const w = cv.width, h = cv.height, s = .88;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = '#184369'; g.fillRect(0, 0, w, h);
+    g.translate(w / 2, h / 2); g.scale(s, s); g.translate(-x, -z);
+    const rect = (cx, cz, width, depth, color) => {
+      g.fillStyle = color; g.fillRect(cx - width / 2, cz - depth / 2, width, depth);
+    };
+    const dot = (cx, cz, r, color) => {
+      g.beginPath(); g.arc(cx, cz, r, 0, 2 * Math.PI); g.fillStyle = color; g.fill();
+    };
+    rect(0, 0, RIN * 2, RIN * 2, '#2c514c');
+    rect(0, 0, 1020, 1020, '#566675');
+    rect(WORLD_HALF + 110, -200, 210, 19, '#708293');
+    rect(200, WORLD_HALF + 110, 19, 210, '#708293');
+    for (let j = -CITY.RING; j < CITY.N + CITY.RING; j++) for (let i = -CITY.RING; i < CITY.N + CITY.RING; i++) {
+      const p = blockCenter(i, j);
+      if (Math.abs(p.x - x) > 300 || Math.abs(p.z - z) > 205) continue;
+      const kind = blockKind(i, j);
+      rect(p.x, p.z, 86, 86, kind === 'park' ? '#245748' : '#192c3b');
+    }
+    if (world.park) {
+      const a = world.park;
+      rect((a.x0 + a.x1) / 2, (a.z0 + a.z1) / 2, a.x1 - a.x0, a.z1 - a.z0, '#245748');
+      if (a.lake) dot(a.lake.x, a.lake.z, a.lake.rz, '#235d81');
+    }
+    rect(0, 0, 182, 182, '#213e43');
+    dot(0, 0, 29, '#477078'); dot(0, 0, 21, '#237d90');
+    for (const c of colliders) if (c.hw > 4) rect(c.x, c.z, c.hw * 2, c.hd * 2, '#314557');
+    for (const p of plots) rect(p.x, p.z, 34, 34, '#2c4153');
+    const marker = (p, color, size = 6) => {
+      dot(p.x, p.z, size + 2.8, '#102131'); dot(p.x, p.z, size, color);
+    };
+    for (const p of plots) if (app.city.plots[p.id]) marker(p, DISTRICTS[p.district]?.color || '#7fcaff');
+    for (const a of world.anchors) marker(a, '#f8c369', 8);
+    for (const p of LANDMARKS) marker(p, '#85e3ff', 6);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    dot(w - 29, 29, 19, '#0a1625dd');
+    g.font = '700 20px Inter, sans-serif'; g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText('N', w - 29, 36);
+    g.translate(w / 2, h / 2); g.rotate(Math.PI - yaw);
+    dot(0, 0, 33, '#5affdc35');
+    const beam = g.createLinearGradient(0, -95, 0, 0);
+    beam.addColorStop(0, '#65f7c600'); beam.addColorStop(1, '#65f7c66b');
+    g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 98, -2.12, -1.02); g.closePath(); g.fillStyle = beam; g.fill();
+    g.beginPath(); g.moveTo(0, -20); g.lineTo(15, 15); g.lineTo(0, 9); g.lineTo(-15, 15); g.closePath();
+    g.lineJoin = 'round'; g.lineWidth = 8; g.strokeStyle = '#0e2534'; g.stroke();
+    g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke(); g.fillStyle = '#52ffbf'; g.fill();
+    g.setTransform(1, 0, 0, 1, 0, 0);
   }
+
 
   // ---------- Full map ----------
   let open = false, view = { cx: 0, cz: 0, s: 0.6 }, raf = 0;

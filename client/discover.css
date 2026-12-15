@@ -1,0 +1,79 @@
+/* Product search, saved items and the daily trail */
+#toasts { pointer-events: none }
+body:has(#panel:not([hidden])) #prompt { display: none }
+body:has(#panel:not([hidden])) #toasts { top: var(--edge) }
+@media (min-width: 821px) {
+  body:has(#panel:not([hidden])) #interiorHud { right: calc(420px + 2 * var(--edge)) }
+  body:has(#panel.wide:not([hidden])) #interiorHud { right: calc(600px + 2 * var(--edge)) }
+  body:has(#panel:not([hidden])) .ihint { display: none }
+}
+@media (min-width: 1100px) {
+  body:has(#panel:not([hidden])) #toasts { top: calc(var(--edge) + var(--bar) + 14px); left: calc(50% - 155px) }
+}
+#panel {
+  right: var(--edge); bottom: var(--edge); top: calc(var(--edge) + var(--bar) + 12px);
+  border: 1px solid #ffffff9c; border-radius: 22px; overflow: hidden;
+  box-shadow: 0 12px 40px #03111c3b; font-size: 14px;
+}
+#panelBody { overscroll-behavior: contain; scrollbar-width: thin; padding: 15px 20px 22px }
+.phead { padding: 16px 18px 14px 20px; gap: 10px }
+.phead h2 { font-weight: 730; letter-spacing: -.65px }
+#panelClose { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #eff3f6 }
+#panelClose:hover { background: #e0e9ef }
+#panel .btn, #modal .btn { border-color: #d6e0e5; font-size: 14px }
+#panel .btn.primary, #modal .btn.primary { border-color: var(--ink) }
+.btn.wide { width: 100%; margin: 18px 0 }
+.browser { position: sticky; top: -15px; background: white; padding: 14px 0 0; margin-top: -14px; z-index: 1; display: grid; gap: 10px }
+.lookup { position: relative; display: flex; align-items: center }
+.lookup svg { position: absolute; left: 13px; color: #587187 }
+#panel #dq { width: 100%; background: #f1f5f8; border: 1px solid #e1e9ee; min-height: 46px; border-radius: 12px; padding: 9px 11px 9px 40px; font-size: 14px }
+#panel #dq:focus { outline: 2px solid #0eaa86; outline-offset: 0 }
+.selectors { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+.selectors select { appearance: auto; border: 1px solid var(--line); min-height: 38px; border-radius: 10px; width: 100%; padding: 6px 8px; background: white; font-size: 13px; font-weight: 550 }
+.tabbar { display: flex; border-bottom: 1px solid var(--line); gap: 16px }
+.tabbar button { background: none; border: none; border-bottom: 3px solid transparent; color: var(--mute); padding: 9px 2px; font-weight: 640 }
+.tabbar small { font-weight: 600; padding: 1px 5px; border-radius: 6px; background: #ecf2f5; font-size: 11px }
+.tabbar button[aria-pressed=true] { color: #076954; border-color: #0eae89 }
+.tabbar button[aria-pressed=true] small { background: #d0f8ea }
+.result, .shopRow { display: flex; align-items: center; width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); gap: 12px; text-align: left; padding: 15px 1px; overflow-wrap: anywhere }
+.result:hover, .shopRow:hover { background: #f4f8fa }
+.result > span { flex: 1; line-height: 1.35 }
+.result b { display: block; font-size: 15px; margin: 3px 0; letter-spacing: -.27px }
+.result strong { display: inline-block; font-size: 12px; font-weight: 620; color: #08785f }
+.result small { font-size: 12.5px; color: var(--mute) }
+.result img, .result .tile, .stopNum { width: 46px; height: 46px; border-radius: 13px; flex: none; display: grid; place-items: center; object-fit: cover }
+.tile { color: color-mix(in srgb, var(--a) 65%, #052435); background: color-mix(in srgb, var(--a) 17%, #f3f7fd) }
+.result > .ic { color: #678295 }
+.shopRow { padding: 0 }
+.shopRow .result { border: 0; flex: 1 }
+.sample { display: inline-block; padding: 2px 5px; border-radius: 5px; background: #edf2f5; color: #596976; font-size: 10px; font-weight: 600; vertical-align: middle }
+.saveItem:not(.btn) { display: grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 12px; background: #eff4f7; flex: none }
+.saveItem[aria-pressed=true] { color: #08795f; background: #d6faee }
+.saveItem:hover { background: #def6ee }
+.feature, .emptyState { display: grid; justify-items: start; gap: 6px; padding: 20px; border-radius: 16px; background: #122a3d; color: #fff; margin-bottom: 6px }
+.feature b, .emptyState b { font-size: 17px; letter-spacing: -.4px }
+.feature svg { color: var(--mint); margin-bottom: 4px }
+.feature span { font-size: 13px; color: #d2e7f2 }
+.emptyState { padding: 36px 12px; text-align: center; justify-items: center; color: var(--ink); background: #f0f6f9; margin-top: 18px }
+.emptyState p { color: var(--mute); margin: 0 0 10px }
+.emptyState svg { color: #0b9876; margin-bottom: 10px }
+.stopNum { background: #f0f4f7; border: 1px solid var(--line); border-radius: 50%; font-style: normal; font-weight: 650; width: 38px; height: 38px }
+.stopNum.complete { background: var(--mint); border: none }
+.backLink { display: flex; align-items: center; gap: 5px; padding: 0; border: none; color: var(--mute); background: none; margin: 0 0 14px; font-size: 13px }
+.productDetail { overflow-wrap: anywhere }
+.productArt { display: grid; justify-items: center; gap: 12px; padding: 34px 16px; border-radius: 18px; color: #fff; background: linear-gradient(135deg, color-mix(in srgb, var(--a) 70%, #092637), #0c2638) }
+.productArt b { font-size: 19px; letter-spacing: -.6px }
+.itemPrice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 8px }
+.itemPrice b { font-size: 23px; letter-spacing: -.7px }
+.itemPrice span:not(.sample) { margin-left: auto; color: #0c815e; font-weight: 650; font-size: 12px }
+.productDetail .btn.primary { width: 100% }
+.productDetail .row .btn { flex: 1 }
+#seeItem { margin-top: 16px; border-top: 1px solid var(--line) }
+.orderSummary { display: flex; justify-content: space-between; gap: 10px; background: #eff8f6; border-radius: 14px; padding: 16px; overflow-wrap: anywhere }
+@media (max-width:820px) {
+  #panel,#panel.wide { top:auto; left:0; right:0; bottom:0; width:100%; height: min(82dvh,calc(100dvh - 66px)); border-radius:20px 20px 0 0 }
+  #panel #dq, .selectors select { font-size: 16px }
+  .selectors select { padding: 5px; font-size: 14px }
+  #panelBody { padding: 15px 16px 24px }
+  #toasts { width: max-content; max-width: calc(100vw - 32px) }
+}

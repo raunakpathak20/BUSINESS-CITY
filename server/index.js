@@ -9,7 +9,7 @@ import { promises as dns } from 'node:dns';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as E from '../shared/engine.js';
-import { SKUS } from '../shared/config.js';
+import { SKUS, WORLD_HALF } from '../shared/config.js';
 import { openStore } from './store.js';
 import { mountSeo } from './seo.js';
 
@@ -82,7 +82,7 @@ app.use((req, res, next) => {
     "default-src 'self'",
     "script-src 'self' https://checkout.razorpay.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
     "img-src 'self' data: blob: https:",
     "connect-src 'self' ws: wss: https://lumberjack.razorpay.com https://api.razorpay.com",
     "frame-src https://api.razorpay.com https://checkout.razorpay.com",
@@ -293,17 +293,24 @@ app.get('*', (req, res) => res.sendFile(join(ROOT, 'public', 'index.html')));
 // ---------- Live presence over WebSocket ----------
 const server = createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 2048 });
+const PRESENCE_LIMIT = WORLD_HALF + 50;
 const players = new Map(); // ws -> state
 wss.on('connection', (ws, req) => {
   if (players.size > 2000) return ws.close(1013, 'busy');
   const uid = sessionUser(req);
   const u = uid ? db.users[uid] : null;
-  const st = { id: crypto.randomBytes(4).toString('hex'), name: u ? u.name : 'Guest', avatar: u ? u.avatar : { body: '#888888', head: '#f1c27d' }, x: 0, z: 40, r: 0, inside: false, last: now() };
+  const st = { id: crypto.randomBytes(4).toString('hex'), name: u ? u.name : 'Guest', avatar: u ? u.avatar : { body: '#888888', head: '#f1c27d' }, x: 0, z: 40, r: 0, inside: true, last: now() };
   players.set(ws, st);
   ws.on('message', (m) => {
     let d; try { d = JSON.parse(m); } catch { return; }
     if (d.t === 'pos' && Number.isFinite(d.x) && Number.isFinite(d.z)) {
-      st.x = Math.max(-400, Math.min(400, d.x)); st.z = Math.max(-400, Math.min(400, d.z)); st.r = Number(d.r) || 0; st.inside = !!d.inside; st.m = ['walk', 'bike', 'car', 'jet'].includes(d.m) ? d.m : 'walk'; st.y = Math.max(0, Math.min(450, Number(d.y) || 0)); st.last = now();
+      st.x = Math.max(-PRESENCE_LIMIT, Math.min(PRESENCE_LIMIT, d.x));
+      st.z = Math.max(-PRESENCE_LIMIT, Math.min(PRESENCE_LIMIT, d.z));
+      st.r = Number.isFinite(d.r) ? d.r : 0;
+      st.inside = !!d.inside;
+      st.m = ['walk', 'bike', 'car', 'jet'].includes(d.m) ? d.m : 'walk';
+      st.y = Math.max(0, Math.min(450, Number(d.y) || 0));
+      st.last = now();
     }
   });
   ws.on('close', () => players.delete(ws));

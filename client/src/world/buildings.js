@@ -10,6 +10,7 @@ import { pickables, KERB } from './city.js';
 import { Kit, KIT_MATS, facadeBox, facadePrism, rng, shade } from './geo.js';
 import { facadeMaterial, groundTexture, lobbyWallTexture, roofMaterial, scatterLights, TILE_W, TILE_H } from './facades.js';
 import { vehicleModel } from './vehicles.js';
+import { profile } from './avatar.js';
 
 const GH = CITY.GROUND_H, FH = CITY.FLOOR_H, W = CITY.FOOT;
 const nightMats = new Set(); // materials whose glow follows the day/night cycle
@@ -27,7 +28,7 @@ function ctex(c) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SR
 const FONT = '"Space Grotesk", Inter, system-ui, sans-serif';
 
 function crownLetters(name, glow) {
-  const c = cv(1024, 160), g = c.getContext('2d');
+  const c = cv(1024, 160), g = c.getContext('2d', { willReadFrequently: true });
   let s = 120; g.font = `700 ${s}px ${FONT}`;
   const txt = String(name || '').toUpperCase();
   while (g.measureText(txt).width > 990 && s > 30) { s -= 4; g.font = `700 ${s}px ${FONT}`; }
@@ -37,7 +38,7 @@ function crownLetters(name, glow) {
   return ctex(c);
 }
 function bladeTexture(name, accent, glow) {
-  const c = cv(128, 640), g = c.getContext('2d');
+  const c = cv(128, 640), g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#121417'; g.fillRect(0, 0, 128, 640);
   g.strokeStyle = accent; g.lineWidth = 8; g.strokeRect(6, 6, 116, 628);
   const txt = String(name || '').toUpperCase().replace(/[^A-Z0-9&]/g, '').slice(0, 9) || 'HQ';
@@ -48,7 +49,7 @@ function bladeTexture(name, accent, glow) {
 }
 // Backlit storefront sign: dark panel, brand-colour edge, the name fitted to the width.
 function fasciaTexture(name, accent, status, statusColor) {
-  const c = cv(1024, 256), g = c.getContext('2d');
+  const c = cv(1024, 256), g = c.getContext('2d', { willReadFrequently: true });
   const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#22252a'); gr.addColorStop(1, '#111316');
   g.fillStyle = gr; g.fillRect(0, 0, 1024, 256);
   g.fillStyle = accent; g.fillRect(0, 0, 22, 256); g.fillRect(0, 238, 1024, 18);
@@ -66,7 +67,7 @@ function fasciaTexture(name, accent, status, statusColor) {
 }
 
 function muralTexture(b, look) {
-  const c = cv(512, 512), g = c.getContext('2d'); const R = rng(b.id + 'mural');
+  const c = cv(512, 512), g = c.getContext('2d', { willReadFrequently: true }); const R = rng(b.id + 'mural');
   g.fillStyle = look.primary; g.fillRect(0, 0, 512, 512);
   const cols = [look.accent, look.glow, '#ffffff', shade(look.accent, -0.4), '#111111'];
   for (let i = 0; i < 9; i++) {
@@ -83,7 +84,7 @@ function muralTexture(b, look) {
 // The rooftop billboard face: logo on the left, big text and a small line, in the owner's colours.
 function roofSignTexture(rs, b, accent) {
   const W = 1024, H = 432, c = document.createElement('canvas'); c.width = W; c.height = H;
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', { willReadFrequently: true });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   const font = '"Space Grotesk", Inter, system-ui, sans-serif';
   const draw = (im) => {
@@ -127,10 +128,17 @@ function lobbyGlass() {
 function figure(k, x, z, ry, shirt, skin, pants = '#2b3440', h = 1) {
   const c = Math.cos(ry), sn = Math.sin(ry);
   const P = (lx, lz) => ({ x: x + lx * c + lz * sn, z: z - lx * sn + lz * c });
-  for (const s of [-1, 1]) { const q = P(s * 0.11, 0); k.box(0.15, 0.88 * h, 0.17, pants, { x: q.x, y: 0.44 * h, z: q.z, ry }); }
-  k.box(0.44, 0.62 * h, 0.26, shirt, { x, y: 1.2 * h, z, ry });
-  for (const s of [-1, 1]) { const q = P(s * 0.29, 0); k.box(0.1, 0.6 * h, 0.12, shirt, { x: q.x, y: 1.18 * h, z: q.z, ry }); }
-  k.sphere(0.13 * h, skin, { x, y: 1.68 * h, z }, 'matte', 10, 8);
+  for (const side of [-1,1]) {
+    const foot = P(side*.102,.05), arm = P(side*.245,0);
+    k.cyl(.098,.069,.8*h,7,pants,{...foot,y:.49*h});
+    k.box(.156,.11,.26,'#22262a',{...foot,y:.078*h,ry});
+    k.cyl(.074,.051,.53*h,7,shirt,{...arm,y:1.208*h});
+    k.sphere(.062,skin,{...arm,y:.91*h,sy:1.35},'matte',6,4);
+  }
+  k.add(profile([[.83,.18,.127],[1.1,.174,.127],[1.41,.232,.135],[1.5,.152,.112],[1.54,.04,.05]],8),
+    shirt,'matte',{x,z,ry,sy:h});
+  k.sphere(.124,skin,{x,z,y:1.66*h,sy:1.37},'matte',8,6);
+  k.sphere(.134,skin===shirt?shirt:'#332920',{...P(0,-.022),y:1.749*h,sy:.77},'matte',8,5);
 }
 function buildLobby(inner, look, b, front, DEEP, R) {
   const k = new Kit();
@@ -178,6 +186,77 @@ function buildLobby(inner, look, b, front, DEEP, R) {
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, GH - 0.3), lobbyGlass()); glass.position.set(0, (GH - 0.3) / 2, front + 0.02); glass.renderOrder = 1; inner.add(glass);
 }
 
+function streetFront(group, look, front, recessed) {
+  const k = new Kit();
+  const { ground, accent } = look;
+  const metal = '#27323a', oak = '#b8804f', brass = '#d5ad73', light = '#ffeac5';
+  // Tinted display bays wrap the two returns and the rear service wall.
+  for (let i = -3; i <= 3; i++) {
+    const d = i * 3.57;
+    for (const side of [-1, 1]) {
+      k.box(.13,3.77,3.32,'#45606b',{x:side*(front+.055),y:2.64,z:d},'glass');
+      k.box(.28,4.72,.19,metal,{x:side*(front+.12),y:2.62,z:d+1.68},'metal');
+    }
+    k.box(3.32,3.77,.13,'#425763',{x:d,y:2.64,z:-front-.045},'glass');
+  }
+  for (const side of [-1,1]) {
+    k.box(.32,.19,26.9,metal,{x:side*(front+.12),y:.74},'metal');
+    k.box(.25,.14,26.8,brass,{x:side*(front+.11),y:3.65},'metal');
+    k.box(.23,.04,26.8,light,{x:side*(front+.115),y:4.57},'glow');
+  }
+  // Recessed double door, metal inlay, wall washers and a clear path from the kerb.
+  if (recessed) {
+    k.box(3.61,.2,.42,metal,{y:3.24,z:front+.16},'metal');
+    k.box(3.17,.043,.05,light,{y:3.147,z:front+.36},'glow');
+    k.box(3.32,.035,1.6,'#33414a',{y:.019,z:front+1.05});
+    k.box(3.44,.038,.053,brass,{y:.02,z:front+1.89},'metal');
+    for (const side of [-1,1]) {
+      k.box(.19,3.2,.41,metal,{x:side*1.69,y:1.6,z:front+.16},'metal');
+      k.box(.06,3.09,.07,brass,{x:side*1.63,y:1.55,z:front+.373},'metal');
+      k.cyl(.034,.034,1.22,8,brass,{x:side*.267,y:1.34,z:front+.23},'metal');
+      for (const y of [.79,1.89]) k.box(.04,.059,.18,brass,{x:side*.267,y,z:front+.146},'metal');
+      for (const offset of [-.26,0,.26]) {
+        k.box(.15,GH-.44,.21,oak,{x:side*(12.57+offset),y:GH/2,z:front+.14});
+      }
+      k.box(.14,1.86,.157,light,{x:side*12.56,y:2.89,z:front+.235},'glow');
+      k.cyl(.47,.34,.79,10,metal,{x:side*2.57,y:.4,z:front+.84});
+      for (let j = -1; j <= 1; j++) {
+        k.sphere(.43,j ? '#527743' : '#759647',{x:side*2.57+j*.205,y:1.19-(j ? .082 : 0),z:front+.84,sy:j ? 1.26:2,rz:-j*.38},'leaf',6,4);
+      }
+    }
+  }
+  if (ground === 'lobby') {
+    k.box(11,.3,3.4,metal,{y:4.7,z:front+1.7},'metal');
+    for (let i=-8; i<=8; i++) k.box(.52,.08,3.2,oak,{x:i*.631,y:4.52,z:front+1.7});
+    k.box(10.85,.055,.095,light,{y:4.6,z:front+3.41},'glow');
+    for (const x of [-4.42,-2.52,0,2.52,4.42]) k.cyl(.137,.137,.045,8,light,{x,y:4.468,z:front+2.3},'glow');
+  } else if (ground === 'cafe') {
+    // Centre aisle stays open, including the arrival point at x = 0.
+    for (const x of [-9.21,-5.95,5.95,9.21]) {
+      const z = front+2.89, canopy = Math.abs(x)>7 ? accent : '#fff1d8';
+      k.cyl(.62,.62,.074,16,oak,{x,y:.76,z});
+      k.cyl(.065,.09,.75,8,metal,{x,y:.37,z},'metal');
+      k.cyl(.28,.34,.05,10,metal,{x,y:.03,z},'metal');
+      for (const side of [-1,1]) {
+        k.box(.47,.078,.52,oak,{x:x+side*.863,y:.478,z});
+        for (const dz of [-.2,.2]) k.box(.145,.45,.048,metal,{x:x+side*.91,y:.225,z:z+dz},'metal');
+        k.box(.07,.46,.52,oak,{x:x+side*1.08,y:.72,z,rz:-side*.13});
+        k.cyl(.082,.062,.136,8,'#fef6de',{x:x+side*.38,y:.865,z:z+.14});
+        k.cyl(.069,.069,.009,8,'#6f4124',{x:x+side*.38,y:.933,z:z+.14});
+      }
+      k.cyl(.034,.034,2.7,6,brass,{x,y:1.36,z},'metal');
+      k.cyl(.058,1.48,.52,10,canopy,{x,y:2.55,z},'double');
+      k.cyl(1.48,1.49,.117,10,canopy,{x,y:2.24,z},'double');
+      k.cyl(.065,.065,.14,6,brass,{x,y:2.86,z},'metal');
+    }
+  } else if (ground === 'showroom') {
+    k.box(W-1.6,.25,.4,accent,{y:GH-.4,z:front+.2},'glow');
+  } else if (ground === 'studio') {
+    for (const x of [-6,6]) k.cyl(.15,.15,.9,8,'#f2b705',{x,y:.45,z:front+1});
+  }
+  group.add(k.build({shadow:false}));
+}
+
 export function makeBuilding(sum, plot, screens) {
   const b = withLook(sum);
   const look = b;
@@ -187,7 +266,8 @@ export function makeBuilding(sum, plot, screens) {
   const inner = new THREE.Group(); // local space: front faces +z
   inner.rotation.y = plot.facing > 0 ? 0 : Math.PI;
   grp.add(inner);
-  const kit = new Kit();
+  const kit = new Kit(), podium = new THREE.Group();
+  inner.add(podium);
   const floors = Math.max(1, b.floors | 0);
   const up = floors - 1;
   const H = GH + up * FH;
@@ -211,9 +291,6 @@ export function makeBuilding(sum, plot, screens) {
   const cornice = (t, color, out = 0.8, hgt = 0.7) => kit.box(t.w + out * 2, hgt, t.d + out * 2, color, { x: t.x, y: t.y - hgt / 2, z: t.z });
 
   // ---------- Ground floor ----------
-  const gt = groundTexture(look, W, b.name || b.id);
-  const gFront = new THREE.MeshStandardMaterial({ map: gt.map, emissiveMap: gt.emissiveMap, emissive: 0xffffff, emissiveIntensity: nightLevel, roughnessMap: gt.rmMap, metalnessMap: gt.rmMap, roughness: 1, metalness: 1 });
-  nightMats.add(gFront);
   const gSide = new THREE.MeshStandardMaterial({ color: shade(look.primary, -0.15), roughness: 0.85 });
   const recessed = look.ground !== 'studio';
   const DEEP = 3.6; // a real lobby you can see into, behind a glass front
@@ -224,8 +301,11 @@ export function makeBuilding(sum, plot, screens) {
     back.userData.nightBase = 0.15; back.userData.nightGain = 0.9; nightMats.add(back);
     gBox = new THREE.Mesh(new THREE.BoxGeometry(W - 1.2, GH, W - 1.2 - DEEP), [gSide, gSide, roofMat(), gSide, back, gSide]);
     gBox.position.set(0, GH / 2, -DEEP / 2); inner.add(gBox);
-    buildLobby(inner, look, b, front, DEEP, R);
+    buildLobby(podium, look, b, front, DEEP, R);
   } else {
+    const gt = groundTexture(look, W, b.name || b.id);
+    const gFront = new THREE.MeshStandardMaterial({ map: gt.map, emissiveMap: gt.emissiveMap, emissive: 0xffffff, emissiveIntensity: nightLevel, roughnessMap: gt.rmMap, metalnessMap: gt.rmMap, roughness: 1, metalness: 1 });
+    nightMats.add(gFront);
     gBox = new THREE.Mesh(new THREE.BoxGeometry(W - 1.2, GH, W - 1.2), [gSide, gSide, roofMat(), gSide, gFront, gSide]);
     gBox.position.y = GH / 2; inner.add(gBox);
   }
@@ -373,24 +453,8 @@ export function makeBuilding(sum, plot, screens) {
   if (flatRoof && up > 0 && style !== 'stone') parapet(top);
   if (up === 0) parapet({ w: W - 1.2, d: W - 1.2, y: GH, x: 0, z: 0 });
 
-  // ---------- Ground floor extras ----------
-  if (look.ground === 'lobby') {
-    kit.box(11, 0.3, 3.4, trim, { y: 4.7, z: front + 1.7 }, 'metal');
-    for (const s of [-1, 1]) { kit.box(1.4, 0.8, 1.4, '#bdb6a8', { x: s * 6.4, y: 0.4, z: front + 1.4 }); kit.sphere(0.8, '#4f8f45', { x: s * 6.4, y: 1.3, z: front + 1.4 }, 'leaf', 7, 5); }
-  } else if (look.ground === 'cafe') {
-    for (let k = 0; k < 3; k++) {
-      const x = -8 + k * 8, z = front + 3.4;
-      kit.cyl(0.55, 0.55, 0.06, 14, '#f2efe9', { x, y: 0.75, z }); kit.cyl(0.05, 0.05, 0.75, 6, '#2d3135', { x, y: 0.37, z }, 'metal');
-      for (const s of [-1, 1]) kit.box(0.45, 0.45, 0.45, '#8a5a3b', { x: x + s * 0.9, y: 0.23, z });
-      kit.cyl(0.03, 0.03, 2.4, 6, '#ddd', { x, y: 1.2, z }, 'metal');
-      kit.add(new THREE.ConeGeometry(1.4, 0.6, 12), k % 2 ? accent : '#f4efe6', 'matte', { x, y: 2.5, z });
-    }
-    kit.box(1.2, 1.6, 0.1, '#1b1d20', { x: 11, y: 0.8, z: front + 1.2, rx: -0.15 }); // menu board
-  } else if (look.ground === 'showroom') {
-    kit.box(W - 1.6, 0.25, 0.4, accent, { y: GH - 0.4, z: front + 0.2 }, 'glow');
-  } else if (look.ground === 'studio') {
-    for (const s of [-1, 1]) kit.cyl(0.15, 0.15, 0.9, 8, '#f2b705', { x: s * 6, y: 0.45, z: front + 1 });
-  }
+  // The entry court is a separate batch, culled from the flight view.
+  streetFront(podium, look, front, recessed);
 
   // ---------- Sign ----------
   const st = STATUSES[b.status] || STATUSES.open;
@@ -422,9 +486,9 @@ export function makeBuilding(sum, plot, screens) {
   const fascia = new THREE.Mesh(new THREE.PlaneGeometry(fw, fh), fasciaMat);
   const retail = look.ground === 'shop' || look.ground === 'cafe' || style === 'retro' || style === 'arcade';
   const fy = look.ground === 'lobby' ? 4.9 + fh / 2 : retail ? GH + 0.2 + fh / 2 : GH - 0.3 - fh / 2;
-  fascia.position.set(big ? 0 : -5, fy, W / 2 + 0.25);
+  fascia.position.set(0, fy, W / 2 + 0.25);
   inner.add(fascia);
-  kit.box(fw + 0.3, fh + 0.3, 0.3, '#16181b', { x: big ? 0 : -5, y: fy, z: W / 2 + 0.08 }, 'metal');
+  kit.box(fw + 0.3, fh + 0.3, 0.3, '#16181b', { x: 0, y: fy, z: W / 2 + 0.08 }, 'metal');
 
   // ---------- Logo ----------
   const logoTex = logoTexture(b.logo, b.name, accent);
@@ -578,7 +642,7 @@ export function makeBuilding(sum, plot, screens) {
 
   grp.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.pick = { type: 'building', id: b.id }; pickables.push(o); } });
   if (screenMesh) screenMesh.castShadow = false;
-  grp.userData = { id: b.id, label: lbl, anim, height: Math.max(H, top.y) + extra };
+  grp.userData = { id: b.id, podium, label: lbl, anim, height: Math.max(H, top.y) + extra };
   return grp;
 }
 

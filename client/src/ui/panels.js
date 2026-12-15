@@ -136,10 +136,12 @@ export async function showBuildingCard(app, bid) {
     </ul>
     <div class="row">
       <button class="btn primary" id="enter">Enter HQ</button>
+      ${b.products.length ? '<button class="btn" id="shop">Shop · ' + b.products.length + '</button>' : ''}
       ${b.isOwner ? '<button class="btn" id="edit">Edit HQ</button>' : ''}
       <button class="btn" id="share">Share</button>
     </div>
     ${b.isOwner ? '' : '<p class="fine"><button class="link" id="report">Report this HQ</button></p>'}`, (root) => {
+    $('#shop', root)?.addEventListener('click', () => app.discovery.showcase(b));
     $('#enter', root).onclick = () => { closePanel(); app.enterBuilding(bid); };
     $('#report', root)?.addEventListener('click', () => reportModal(app, b));
     $('#edit', root)?.addEventListener('click', () => showEditor(app, bid));
@@ -506,17 +508,7 @@ async function mountStats(app, b, root) {
 
 // ---------- Inside a building ----------
 export function showProduct(app, b, pid) {
-  const p = b.products.find((x) => x.id === pid);
-  if (!p) return;
-  openPanel(p.name, `
-    ${p.image ? `<img class="pimg" alt="${h(p.name)}" src="${h(p.image)}">` : ''}
-    <div class="chips">${p.badge ? `<span class="chip" style="--c:#111">${h(p.badge)}</span>` : ''}${sampleChip(b)}</div>
-    <p class="big">${h(p.price)}</p>
-    <p>${h(p.desc)}</p>
-    ${p.url ? `<a class="btn primary" id="go" href="${h(p.url)}" target="_blank" rel="noopener nofollow">Get it on ${h(new URL(p.url).hostname)} ↗</a>` : '<p class="muted">No link yet.</p>'}
-    <p class="fine">Sold by ${h(b.name)}. You are leaving Business City for the founder's own site.</p>`, (root) => {
-    $('#go', root)?.addEventListener('click', () => app.api.click(b.id, p.id).then((r) => app.questDone(r)).catch(() => {}));
-  });
+  app.discovery.product(b, pid);
 }
 
 export function showWebsite(app, b) {
@@ -603,26 +595,8 @@ export function showDataRoom(app, b) {
 }
 
 // ---------- City-wide panels ----------
-export async function showDirectory(app, q = '', dist = '', filter = '') {
-  const list = app.city.buildings.filter((b) => b.name !== 'Coming soon');
-  const run = () => {
-    const qq = q.trim().toLowerCase();
-    const rows = list.filter((b) => (!qq || (b.name + ' ' + (b.tagline || '')).toLowerCase().includes(qq)) && (!dist || b.district === dist)
-      && (!filter || (filter === 'hiring' ? b.hiring || b.status === 'hiring' : filter === 'perk' ? false : b.status === filter)))
-      .sort((a, b) => (b.featured - a.featured) || b.score - a.score);
-    return rows.length ? rows.map((b) => `<button class="lrow" data-go="${h(b.id)}"><img alt="" src="${b.logo ? h(b.logo) : app.initialsLogo(b.name, b.accent)}"><span><b>${h(b.name)}${b.verified ? ' ✓' : ''}</b><small>${h(b.tagline || '')}</small></span><span class="chips">${b.featured ? '<span class="chip" style="--c:#111">Featured</span>' : ''}${statusChip(b.status)}${sampleChip(b)}</span></button>`).join('') : '<p class="muted">No HQs match. Try another search.</p>';
-  };
-  openPanel('Directory', `
-    <input id="dq" type="search" placeholder="Search startups and brands" value="${h(q)}" aria-label="Search">
-    <div class="chips wrap">${['', ...Object.keys(DISTRICTS)].map((d) => `<button class="chip btnchip ${d === dist ? 'on' : ''}" data-d="${d}" style="--c:${d ? DISTRICTS[d].color : '#111'}">${d ? h(DISTRICTS[d].name) : 'All districts'}</button>`).join('')}</div>
-    <div class="chips wrap">${[['', 'Everything'], ['hiring', 'Hiring'], ['raising', 'Raising'], ['forsale', 'For sale'], ['acquiring', 'Acquiring']].map(([k, l]) => `<button class="chip btnchip ${k === filter ? 'on' : ''}" data-f="${k}" style="--c:#555">${l}</button>`).join('')}</div>
-    <div id="dres">${run()}</div>`, (root) => {
-    const bindRows = () => $$('[data-go]', root).forEach((r) => r.onclick = () => { app.goTo(r.dataset.go); });
-    $('#dq', root).addEventListener('input', (e) => { q = e.target.value; $('#dres', root).innerHTML = run(); bindRows(); });
-    $$('[data-d]', root).forEach((c) => c.onclick = () => showDirectory(app, q, c.dataset.d, filter));
-    $$('[data-f]', root).forEach((c) => c.onclick = () => showDirectory(app, q, dist, c.dataset.f));
-    bindRows();
-  }, { noFocus: true });
+export function showDirectory(app, q = '', dist = '', filter = '') {
+  app.discovery.browse(q, dist, filter);
 }
 
 export function showMetro(app) {
@@ -765,8 +739,13 @@ export function showDeal(app, b, again) {
     $('#cp', root)?.addEventListener('click', async () => toast((await copy(d.code)) ? 'Code copied.' : 'Select the code to copy it.'));
     $('#go', root)?.addEventListener('click', () => app.api.click(b.id, 'website').then((r) => app.questDone(r)).catch(() => {}));
     $('#un', root)?.addEventListener('click', async () => {
+      const guest = !app.me;
       if (!(await needUser(app, 'Sign in to unlock deals'))) return;
-      try { const r = await app.api.claimDeal(b.id); app.questDone(r); toast('Deal unlocked!', 'good'); again(); } catch (e) { err(e); }
+      try {
+        if (guest && app.inside === b.id) app.questDone(await app.api.visit(b.id));
+        const r = await app.api.claimDeal(b.id);
+        app.questDone(r); toast('Deal unlocked!', 'good'); again();
+      } catch (e) { err(e); }
     });
   });
 }
@@ -813,8 +792,8 @@ const CONTROLS = {
     touch: [['Joystick up or down', 'Throttle, or brake and reverse'], ['Joystick left or right', 'Steer'], ['Brake button', 'Hard brake']] },
   car: { name: 'Car', keys: [['W or Up', 'Throttle'], ['S or Down', 'Brake, then reverse (R on the dial)'], ['A D or Left Right', 'Steer. Let go and it straightens up.'], ['Space', 'Hard brake']],
     touch: [['Joystick up or down', 'Throttle, or brake and reverse'], ['Joystick left or right', 'Steer'], ['Brake button', 'Hard brake']] },
-  jet: { name: 'Jet', keys: [['W or S', 'Faster or slower'], ['A or D', 'Turn'], ['Space', 'Climb'], ['Shift or C', 'Dive'], ['Sky tour button', 'Let the autopilot fly you over the best HQs']],
-    touch: [['Joystick left or right', 'Turn'], ['Joystick up or down', 'Dive or climb'], ['Sky tour button', 'Autopilot']] },
+  jet: { name: 'Jet', keys: [['W or S', 'Faster or slower'], ['A or D', 'Turn'], ['Space', 'Climb'], ['Shift or C', 'Dive'], ['F', 'Pause or resume flight'], ['E', 'Land at a nearby business'], ['Sky tour', 'See all eight districts. Steer to take over.']],
+    touch: [['Joystick left or right', 'Turn'], ['Joystick up or down', 'Climb or dive'], ['Sky tour button', 'Autopilot']] },
 };
 export function showControls(app, mode = 'walk', touch = false) {
   const order = [mode, ...['walk', 'bike', 'car', 'jet'].filter((m) => m !== mode)];
@@ -828,7 +807,7 @@ export function showControls(app, mode = 'walk', touch = false) {
     <div class="ctlGrid">${order.map(block).join('')}</div>
     <section class="ctl"><h4>Anywhere in the city</h4><dl>
       ${(touch ? [['Map button', 'The full city map. Tap a place to go there.'], ['Mode buttons', 'Walk, Scooter, Car or Jet']]
-        : [['M', 'The full city map. Click a place to go there.'], ['1 2 3 4, or V', 'Walk, Scooter, Car, Jet'], ['N', 'Day or night'], ['/', 'Find a startup'], ['Esc', 'Close a panel, or leave a building'], ['? or H', 'This help']])
+        : [['M', 'The full city map. Click a place to go there.'], ['1 2 3 4, or V', 'Walk, Scooter, Car, Jet'], ['N', 'Day or night'], ['/', 'Find a business or product'], ['Esc', 'Close a panel, or leave a building'], ['? or H', 'This help']])
         .map(([k, d]) => `<dt>${k.split(', or ').map((x) => `<kbd>${h(x)}</kbd>`).join(' or ')}</dt><dd>${h(d)}</dd>`).join('')}
     </dl></section>
     <section class="ctl"><h4>Settings</h4>

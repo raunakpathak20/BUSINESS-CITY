@@ -5,35 +5,9 @@
 import * as THREE from 'three';
 import { Kit, rng } from './geo.js';
 
-function cloudTexture(seed) {
-  const r = rng('cloud' + seed), c = document.createElement('canvas'); c.width = 512; c.height = 256;
-  const g = c.getContext('2d');
-  for (let i = 0; i < 26; i++) {
-    const x = 70 + r() * 372, y = 110 + (r() - 0.5) * 70 - Math.sin((x / 512) * Math.PI) * 30, rad = 40 + r() * 70;
-    const grd = g.createRadialGradient(x, y, 0, x, y, rad);
-    grd.addColorStop(0, 'rgba(255,255,255,0.75)'); grd.addColorStop(0.6, 'rgba(250,250,252,0.35)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grd; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-
 export function createSkyLife(scene, screens) {
   const R = rng('sky');
   const items = [];
-
-  // ---- Clouds ----
-  const cloudTex = [0, 1, 2].map(cloudTexture);
-  const clouds = [];
-  // High and sparse, so they never hide the skyline from the jet or the aerial views.
-  for (let i = 0; i < 20; i++) {
-    const m = new THREE.SpriteMaterial({ map: cloudTex[i % 3], transparent: true, depthWrite: false, opacity: 0.7, fog: false });
-    const s = new THREE.Sprite(m);
-    const w = 220 + R() * 260;
-    s.scale.set(w, w * 0.4, 1);
-    s.position.set((R() - 0.5) * 3000, 480 + R() * 140, (R() - 0.5) * 3000);
-    s.userData.v = 2 + R() * 3;
-    scene.add(s); clouds.push(s);
-  }
 
   // ---- Birds (instanced, flapping) ----
   const wingG = (s) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.28, s * 0.75, 0, -0.12, 0, 0, -0.12], 3)); return g; };
@@ -102,12 +76,6 @@ export function createSkyLife(scene, screens) {
   return {
     blimp,
     update(dt, t, night) {
-      // clouds drift with the wind and wrap around
-      for (const c of clouds) {
-        c.position.x += c.userData.v * dt; if (c.position.x > 1500) c.position.x = -1500;
-        c.material.opacity = 0.7 - night * 0.5;
-        c.material.color.setScalar(1 - night * 0.75);
-      }
       // birds circle in loose flocks
       for (const f of flocks) f.a += f.w * dt;
       offs.forEach((o, i) => {

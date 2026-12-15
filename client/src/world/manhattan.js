@@ -28,6 +28,15 @@ const LOOKS = [
   { id: 'concrete', facade: 'concrete', windows: 'ribbon', primary: '#d3cec6', trim: '#2f343a', kind: 'modern' },
   { id: 'metal', facade: 'metal', windows: 'ribbon', primary: '#bcc2c8', trim: '#2f343a', kind: 'modern' },
 ];
+// A portion of unused lots have a replaceable shell, keeping streets active
+// until an owner claims the plot. The plaza-facing corners stay open.
+export function vacantHeight(p) {
+  const r = rng('vacant/' + p.id);
+  if (r() < .22 || p.tier === 'prime' && Math.min(Math.abs(p.x), Math.abs(p.z)) === 30 && Math.max(Math.abs(p.x), Math.abs(p.z)) < 150) return 0;
+  const outside = Math.max(Math.abs(p.x), Math.abs(p.z)) > 200;
+  return 5 + CITY.FLOOR_H * (2 + Math.floor(r() ** 1.55 * (outside ? 20 : 9)));
+}
+
 const BY_KIND = { glass: LOOKS.filter((l) => l.kind === 'glass'), prewar: LOOKS.filter((l) => l.kind === 'prewar'), brick: LOOKS.filter((l) => l.kind === 'brick'), modern: LOOKS.filter((l) => l.kind === 'modern') };
 
 function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
@@ -39,8 +48,8 @@ const SHOPS = [['DELI', '#1d5c3a'], ['PIZZA', '#b3202a'], ['BAGELS', '#c9822b'],
 function shopfrontMaterial(seed) {
   const R = rng('shops' + seed);
   const Wpx = 1024, Hpx = 128;
-  const c = cv(Wpx, Hpx), g = c.getContext('2d');
-  const ce = cv(Wpx, Hpx), e = ce.getContext('2d'); e.fillStyle = '#000'; e.fillRect(0, 0, Wpx, Hpx);
+  const c = cv(Wpx, Hpx), g = c.getContext('2d', { willReadFrequently: true });
+  const ce = cv(Wpx, Hpx), e = ce.getContext('2d', { willReadFrequently: true }); e.fillStyle = '#000'; e.fillRect(0, 0, Wpx, Hpx);
   g.fillStyle = '#2a2b2e'; g.fillRect(0, 0, Wpx, Hpx);
   for (let k = 0; k < 4; k++) {
     const x0 = k * 256, [name, col] = SHOPS[Math.floor(R() * SHOPS.length)];
@@ -153,7 +162,8 @@ export function buildManhattan(scene, { colliders, kerb, addTrees }) {
       else plant(cx, top, cz, Math.min(10, w * 0.5), Math.min(8, d * 0.5));
       if (H > 150 && R() < 0.5) spire(cx, top, cz, 14 + R() * 20);
     }
-    colliders.push({ x: cx, z: cz, hw: hw, hd: hd, h: top });
+    // Include rooftop equipment and pinnacles in the flight envelope.
+    colliders.push({ x: cx, z: cz, hw, hd, h: top + (H > 150 ? 48 : H > 120 ? 13 : 9) });
   }
 
   // Taller toward the startup district (a "midtown" peak), lower at the waterfront.
@@ -184,7 +194,7 @@ export function buildManhattan(scene, { colliders, kerb, addTrees }) {
   const p0 = blockCenter(PARK.i0, PARK.j0), p1 = blockCenter(PARK.i1, PARK.j1);
   const px0 = p0.x - B / 2, px1 = p1.x + B / 2, pz0 = p0.z - B / 2, pz1 = p1.z + B / 2;
   const pcx = (px0 + px1) / 2, pcz = (pz0 + pz1) / 2, pw = px1 - px0, pd = pz1 - pz0;
-  const grassC = cv(256, 256), gg = grassC.getContext('2d'); gg.fillStyle = '#5f8d47'; gg.fillRect(0, 0, 256, 256);
+  const grassC = cv(256, 256), gg = grassC.getContext('2d', { willReadFrequently: true }); gg.fillStyle = '#5f8d47'; gg.fillRect(0, 0, 256, 256);
   for (let k = 0; k < 5000; k++) { gg.fillStyle = `rgba(${R() < 0.5 ? '30,60,20' : '140,180,90'},0.18)`; gg.fillRect(R() * 256, R() * 256, 2, 2); }
   const gt = ctex(grassC); gt.repeat.set(pw / 12, pd / 12);
   const lawn = new THREE.Mesh(new THREE.PlaneGeometry(pw, pd).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: gt, roughness: 0.95 }));
@@ -261,15 +271,21 @@ export function buildManhattan(scene, { colliders, kerb, addTrees }) {
   for (let gx = -15; gx <= 15; gx++) for (let gz = -15; gz <= 15; gz++) {
     const x = gx * 95 + (R() - 0.5) * 20, z = gz * 95 + (R() - 0.5) * 20;
     const m = Math.max(Math.abs(x), Math.abs(z));
-    if (m < rOut + 40 || m > 1450 || R() < 0.28) continue;
+    if (m < rOut + 38 || m > 1420 || R() < 0.12) continue;
     const far = (m - rOut) / 900;
-    const h = (40 + Math.pow(R(), 2.2) * 260) * (1.1 - far * 0.6);
+    const h = (18 + Math.pow(R(), 2.2) * 155) * (1.1 - far * 0.6);
     const kind = h > 110 ? 'glass' : R() < 0.5 ? 'prewar' : 'modern';
     const look = BY_KIND[kind][Math.floor(R() * BY_KIND[kind].length)];
-    const w = 24 + R() * 34, d = 24 + R() * 34;
+    const w = 40 + R() * 29, d = 40 + R() * 29;
     addBox(look, w, h * 0.6, d, x, 0, z);
     addBox(look, w * 0.72, h * 0.4, d * 0.72, x, h * 0.6, z);
     if (h > 220 && R() < 0.5) spire(x, h, z, 20 + R() * 25);
+  }
+
+  // A lower waterfront street wall fills the spaces between distant towers.
+  for (let i = -11; i <= 11; i++) for (const s of [-1, 1]) for (const across of [true, false]) {
+    const pos = s * (rOut + 23), h = 7 + R() * 28;
+    addBox(LOOKS[4 + Math.floor(R() * 6)], across ? 57 : 32, h, across ? 32 : 57, across ? i * 60 : pos, 0, across ? pos : i * 60);
   }
 
   // ---------- Merge into a few meshes ----------
@@ -282,9 +298,96 @@ export function buildManhattan(scene, { colliders, kerb, addTrees }) {
   shopLists.forEach((list, k) => { if (!list.length) return; const mesh = new THREE.Mesh(mergeGeometries(list, false), shopMats[k]); mesh.receiveShadow = true; scene.add(mesh); list.forEach((g) => g.dispose()); });
   const roofMesh = new THREE.Mesh(mergeGeometries(roofs, false), roofMaterial()); roofMesh.receiveShadow = true; scene.add(roofMesh);
   roofs.forEach((g) => g.dispose());
-  scene.add(kit.build());
+  scene.add(kit.build({ tiled: true }));
+
+  const vacantRoof = roofMaterial();
+  let fill = null, lastEmpty = null;
+  function refreshVacant(plots) {
+    const key = plots.map(p => p.id).join(',');
+    if (key === lastEmpty) return;
+    lastEmpty = key;
+    if (fill) {
+      scene.remove(fill);
+      fill.traverse(o => { if (o.isMesh && !o.isInstancedMesh) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
+    }
+    fill = new THREE.Group();
+    const facades = new Map(), detail = new Kit(), trees = [];
+    const batch = (material, geo) => {
+      if (!facades.has(material)) facades.set(material, []);
+      facades.get(material).push(geo);
+    };
+    for (const p of plots) {
+      const H = vacantHeight(p), R = rng('district/' + p.id);
+      const x = p.x, z = p.z, front = p.facing;
+      if (!H) {
+        // Plant the back and edges of the garden, leaving the plot board and
+        // the centre of the lawn accessible.
+        for (const dx of [-11, -4, 4, 11]) trees.push([x + dx, z - front * (10 + 3 * R()), .9 + R() * .8, kerb]);
+        for (const side of [-1, 1]) {
+          detail.box(1.2, .65, 16, '#507046', { x: x + side * 14, y: kerb + .34, z }, 'leaf');
+          trees.push([x + side * 13.5, z + 6 * front, .85 + R() * .4, kerb]);
+        }
+        continue;
+      }
+      const look = H > 58 ? LOOKS[Math.floor(R() * 4)] : LOOKS[Math.floor(R() * LOOKS.length)];
+      const fm = mats.get(mat(look));
+      const volume = (w, d, y, h) => {
+        const parts = boxParts(w, h, d, x, kerb + y, z, TILE_W, TILE_H, 0, -(kerb + 5) / TILE_H);
+        batch(fm, parts.sides); batch(vacantRoof, parts.top);
+      };
+      const steel = '#38434b', trim = look.kind === 'brick' ? '#ddc6aa' : shade(look.primary, -.17);
+      const base = kerb + 5;
+      // Fit two whole storefronts per face. Reuse the outer avenues' lit
+      // shop materials so the street reads well even without reflections.
+      const shops = boxParts(26.8, 4.5, 26.8, x, kerb, z, 53.6, 4.5,
+        (Math.abs(x + z) % 4) * .25, -kerb / 4.5);
+      batch(shopMats[front > 0 ? 0 : 1], shops.sides);
+      shops.top.dispose();
+      for (const i of [-1, 0, 1]) for (const side of [-1, 1]) {
+        detail.box(.34, 4.5, .38, trim, { x: x + i * 13.35, y: kerb + 2.25, z: z + side * 13.43 });
+        if (i === 0) detail.box(.38, 4.5, .34, trim, { x: x + side * 13.43, y: kerb + 2.25, z });
+      }
+      detail.box(27.6, .74, 27.6, trim, { x, y: base - .3, z });
+      detail.box(7.2, .22, 3.6, steel, { x, y: kerb + 3.9, z: z + front * 15 }, 'metal');
+      detail.box(6.8, .06, .15, '#ffe3ab', { x, y: kerb + 3.77, z: z + front * 16.6 }, 'glow');
+      let w = 27;
+      if (H >= 32) {
+        const lower = 13.5;
+        volume(27, 27, 5, lower);
+        detail.box(27.9, .55, 27.9, trim, { x, y: base + lower, z });
+        w = 21 + Math.floor(R() * 4);
+        volume(w, w, 5 + lower, H - lower - 5);
+        if (look.kind === 'glass') {
+          for (const a of [-1, 1]) for (const b of [-1, 1])
+            detail.box(.52, H - 18.5, .52, '#c6d1d4', { x: x + a * w / 2, y: kerb + (H + 18.5) / 2, z: z + b * w / 2 }, 'metal');
+        }
+      } else volume(w, w, 5, H - 5);
+      const top = H + kerb;
+      detail.box(w + .65, .45, w + .65, trim, { x, y: top - .2, z });
+      detail.box(w - .85, .12, w - .85, '#817f78', { x, y: top + .05, z });
+      detail.box(7.5, 2.8, 5.8, '#98948b', { x: x - 3, y: top + 1.4, z: z - 3 });
+      for (const a of [0, 1]) {
+        detail.box(3, 1.4, 3, '#b5bec0', { x: x + 5, y: top + .8, z: z + a * 4 });
+        detail.cyl(1.1, 1.1, .16, 8, steel, { x: x + 5, y: top + 1.53, z: z + a * 4 }, 'metal');
+      }
+      if (R() < .38) {
+        detail.box(w - 2, .3, 4, '#538049', { x, y: top + .2, z: z + w / 2 - 3 });
+        for (const i of [-2, -1, 0, 1, 2]) trees.push([x + i * 4, z + w / 2 - 3, .48 + R() * .3, top + .35]);
+      }
+    }
+    for (const [material, list] of facades) {
+      const mesh = new THREE.Mesh(mergeGeometries(list, false), material);
+      mesh.castShadow = mesh.receiveShadow = true;
+      fill.add(mesh);
+      list.forEach(g => g.dispose());
+    }
+    fill.add(detail.build());
+    addTrees(fill, trees, 'vacant-gardens');
+    scene.add(fill);
+  }
 
   return {
+    refreshVacant,
     park: { x0: px0, x1: px1, z0: pz0, z1: pz1, lake: { x: lx, z: lz, rx: lr * 1.4, rz: lr }, bandstand: { x: bx, z: bz } },
     bridges: [{ axis: 'x', at: -200, from: rIn - 30, to: rOut + 30 }, { axis: 'z', at: 200, from: rIn - 30, to: rOut + 30 }],
     update(n) { for (const m of night) m.emissiveIntensity = (m.userData.nightBase || 0) + n * (m.userData.nightGain || 1); },

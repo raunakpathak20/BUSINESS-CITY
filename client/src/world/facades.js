@@ -6,6 +6,9 @@
 import * as THREE from 'three';
 import { rng, shade } from './geo.js';
 
+// The same compact skyline is shared by all glass surfaces, including Fast
+// graphics which skip the expensive prefiltered environment map.
+export const cityReflection = { value: null };
 export const BAY = 3.5, FLOOR = 4.5, TILE_W = BAY * 4, TILE_H = FLOOR * 4;
 const PX = 512; // canvas size; 128 px per bay and per floor
 
@@ -66,7 +69,7 @@ function win(ctx, x, y, w, h, opts) {
   };
   // frame
   g.fillStyle = trim; g.save(); g.translate(0, 0); shape(g); g.fill(); g.restore();
-  const inset = 3;
+  const inset = 4;
   const gx = x + inset, gy = y + inset, gw = w - inset * 2, gh = h - inset * 2;
   const grad = g.createLinearGradient(gx, gy, gx + gw * 0.4, gy + gh);
   grad.addColorStop(0, shade(glass, 0.18)); grad.addColorStop(0.5, glass); grad.addColorStop(1, shade(glass, -0.25));
@@ -75,6 +78,9 @@ function win(ctx, x, y, w, h, opts) {
   if (arched) { g.moveTo(gx, gy + gh); g.lineTo(gx, gy + gw / 2); g.arc(gx + gw / 2, gy + gw / 2, gw / 2, Math.PI, 0); g.lineTo(gx + gw, gy + gh); g.closePath(); }
   else g.rect(gx, gy, gw, gh);
   g.fill();
+  g.fillStyle = 'rgba(6,16,28,.38)'; g.fillRect(gx, gy, gw, 5);
+  g.fillRect(gx, gy, 4, gh);
+  g.fillStyle = 'rgba(196,222,244,.35)'; g.fillRect(gx, gy + gh - 2, gw, 2);
   // blinds in some windows by day
   if (R() < 0.25) { g.fillStyle = 'rgba(235,230,220,0.55)'; g.fillRect(gx, gy, gw, gh * (0.2 + R() * 0.5)); }
   // mullion
@@ -96,7 +102,7 @@ function win(ctx, x, y, w, h, opts) {
 export function makeFacade(look, seed) {
   const R = rng(seed + look.facade + look.windows + look.primary);
   const c = cv(PX, PX), ce = cv(256, 256), cr = cv(256, 256);
-  const g = c.getContext('2d'), e0 = ce.getContext('2d'), r0 = cr.getContext('2d');
+  const g = c.getContext('2d', { willReadFrequently: true }), e0 = ce.getContext('2d', { willReadFrequently: true }), r0 = cr.getContext('2d', { willReadFrequently: true });
   // emissive and rm maps are drawn at half resolution through a scale
   e0.scale(0.5, 0.5); r0.scale(0.5, 0.5);
   e0.fillStyle = '#000'; e0.fillRect(0, 0, PX, PX);
@@ -154,9 +160,9 @@ export function facadeMaterial(look, seed) {
 // Ground floor frontage, drawn across the whole building width (one tile).
 export function groundTexture(look, width, name) {
   const W = 1024, H = 256;
-  const c = cv(W, H), g = c.getContext('2d');
-  const ce = cv(W / 2, H / 2), e = ce.getContext('2d'); e.scale(0.5, 0.5); e.fillStyle = '#000'; e.fillRect(0, 0, W, H);
-  const cr = cv(W / 2, H / 2), r = cr.getContext('2d'); r.scale(0.5, 0.5); r.fillStyle = 'rgb(0,210,20)'; r.fillRect(0, 0, W, H);
+  const c = cv(W, H), g = c.getContext('2d', { willReadFrequently: true });
+  const ce = cv(W / 2, H / 2), e = ce.getContext('2d', { willReadFrequently: true }); e.scale(0.5, 0.5); e.fillStyle = '#000'; e.fillRect(0, 0, W, H);
+  const cr = cv(W / 2, H / 2), r = cr.getContext('2d', { willReadFrequently: true }); r.scale(0.5, 0.5); r.fillStyle = 'rgb(0,210,20)'; r.fillRect(0, 0, W, H);
   const R = rng(name + look.ground);
   const trim = look.trim || '#2b2b2b', accent = look.accent || '#2f6bff', glow = look.glow || '#ffd98a';
   g.fillStyle = look.ground === 'studio' ? shade(look.primary || '#888', -0.1) : '#2a2f35'; g.fillRect(0, 0, W, H);
@@ -214,8 +220,8 @@ export function groundTexture(look, width, name) {
 
 // The back wall of the lobby, seen through the glass: brand wall, menu, shelves or a showroom wall.
 export function lobbyWallTexture(look, name) {
-  const W = 1024, H = 256, c = cv(W, H), g = c.getContext('2d');
-  const ce = cv(W / 2, H / 2), e = ce.getContext('2d'); e.scale(0.5, 0.5); e.fillStyle = '#000'; e.fillRect(0, 0, W, H);
+  const W = 1024, H = 256, c = cv(W, H), g = c.getContext('2d', { willReadFrequently: true });
+  const ce = cv(W / 2, H / 2), e = ce.getContext('2d', { willReadFrequently: true }); e.scale(0.5, 0.5); e.fillStyle = '#000'; e.fillRect(0, 0, W, H);
   const accent = look.accent || '#2f6bff', R = rng(name + 'wall');
   const label = (txt, x, y, size, col) => { g.font = `700 ${size}px "Space Grotesk", Inter, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; let s = size; while (g.measureText(txt).width > 520 && s > 20) { s -= 4; g.font = `700 ${s}px "Space Grotesk", Inter, sans-serif`; } g.fillStyle = col; g.fillText(txt, x, y); };
   if (look.ground === 'cafe') {
@@ -248,7 +254,7 @@ export function lobbyWallTexture(look, name) {
 let roofTex = null;
 export function roofMaterial() {
   if (!roofTex) {
-    const c = cv(256, 256), g = c.getContext('2d'); g.fillStyle = '#77736c'; g.fillRect(0, 0, 256, 256);
+    const c = cv(256, 256), g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#77736c'; g.fillRect(0, 0, 256, 256);
     noise(g, 256, 256, 0.12, 6000);
     roofTex = toTex(c); roofTex.repeat.set(4, 4);
   }
@@ -260,12 +266,33 @@ export function roofMaterial() {
 // light is on and how bright, from a hash in the shader. `lit` is the share of windows left on.
 export function scatterLights(m, lit = 0.6) {
   m.onBeforeCompile = (sh) => {
+    sh.uniforms.uSkyline = cityReflection;
     sh.uniforms.uLit = { value: lit };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWNrm = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\nuniform float uLit;\nfloat bcHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\nuniform float uLit;\nuniform sampler2D uSkyline;\nfloat bcHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }')
+      .replace('#include <opaque_fragment>', `
+      #ifdef USE_METALNESSMAP
+        // Daylight reflected at grazing angles. Per-pane variation breaks
+        // the repeated texture and gives curtain walls slight optical ripples.
+        vec3 viewRay = normalize(vWPos - cameraPosition);
+        vec3 ray = reflect(viewRay, vWNrm);
+        float facing = 1. - abs(dot(viewRay, vWNrm));
+        vec2 pane = floor(vMapUv * vec2(8., 4.));
+        float jitter = bcHash(pane + vWNrm.xz * 4.1) - .5;
+        float u = atan(ray.z, ray.x) * .15915494 + .372 + jitter * .003;
+        float v = clamp(.54 + ray.y * .43 + jitter * .015 + vWPos.y * .00047, .12, .98);
+        vec3 reflection = texture2D(uSkyline, vec2(u,v)).rgb;
+        reflection *= vec3(.63,1.,1.36) * (.78 + jitter * .25 + .65 * facing);
+        float glass = smoothstep(.48, .86, metalnessFactor) * (1. - smoothstep(.1, .53, roughnessFactor));
+        float daylight = 1. - clamp(length(emissive) * .55, 0., .98);
+        outgoingLight = mix(outgoingLight, reflection + diffuseColor.rgb * .38, glass * (.56 + facing * .27) * daylight);
+        outgoingLight *= .72 + .28 * smoothstep(2., 36., vWPos.y);
+      #endif
+      #include <opaque_fragment>`)
+
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       #ifdef USE_EMISSIVEMAP
       {
@@ -289,6 +316,6 @@ export function scatterLights(m, lit = 0.6) {
       }
       #endif`);
   };
-  m.customProgramCacheKey = () => 'bc-scatter-lights-2';
+  m.customProgramCacheKey = () => 'bc-daylight-and-office-lights-3';
   return m;
 }

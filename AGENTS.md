@@ -6,7 +6,7 @@ Business City is an open-world 3D city in the browser, built with Three.js. Star
 
 ```bash
 npm install
-npm test             # rules-engine tests (node --test). Must stay green.
+npm test             # engine, discovery, flight and public page tests (node --test). Must stay green.
 npm run build        # esbuild: public/ (live app) + dist/demo.html (single-file offline demo)
 SEED_DEMO=1 npm start  # http://localhost:8080, fictional sample startups, mock payments
 ```
@@ -32,8 +32,10 @@ docs/     research, feature playbook, deploy guide, owner's task list
 |---|---|
 | `shared/config.js` | Layout constants (`CITY`, `WORLD_HALF`, `PARK`), `blockKind(i, j)`, `generatePlots()` (112 plots, `near` = next to an anchor), `ANCHORS`, `areaAt(x, z)` (the place name for any point), prices, limits |
 | `shared/engine.js` | All rules. `BUILDING_FIELDS` lists what an owner may edit. `cleanScreenMsg` and `cleanRoofSign` clean the screen and billboard inputs |
+| `shared/discovery.js` | Lightweight product index, search and daily trail selection |
 | `shared/seed.js` | Fictional demo startups (`demo: true`) |
-| `client/src/main.js` | Boot, game loop (`frame()`), player and vehicle control, camera, interiors, HUD, keyboard, routes (`#b-<id>`, `#b-anchor:<id>`, `#at-x_z_yaw`, `#ref-<code>`), photo mode |
+| `client/src/start.js` | Starts the 3D app and preserves the server directory links if WebGL is unavailable |
+| `client/src/main.js` | Boot, game loop (`frame()`), player and vehicle control, camera, interiors, HUD, keyboard, routes (`#product-<bid>/<pid>`, `#b-<id>`, `#b-anchor:<id>`, `#at-x_z_yaw`, `#ref-<code>`), photo mode |
 | `client/src/world/city.js` | Road grid, kerbs, sidewalks, signals, street furniture, metro, plot markers. Calls `manhattan.js` and `anchors.js` |
 | `client/src/world/manhattan.js` | The outer ring of NYC style towers, Founders Park, the river, bridges and the far skyline |
 | `client/src/world/anchors.js` | The four anchor HQ towers and their forecourts. `anchorSummary(id)` turns an anchor into a building object for the interior and panels |
@@ -43,11 +45,14 @@ docs/     research, feature playbook, deploy guide, owner's task list
 | `client/src/world/interior.js` | Walkable interiors. Anchor HQs get a double-height "grand" lobby (`grand` flag) |
 | `client/src/world/vehicles.js` | Vehicle models, AI traffic and the player's car and scooter (`CFG` holds the handling numbers) |
 | `client/src/world/audio.js` | Engine sound (Web Audio). It can be muted, and the choice is kept in `localStorage` `bc.sound` |
-| `client/src/world/jet.js` | Jet physics, Sky Tour, Sky Rings |
+| `client/src/world/jet.js`, `flight.js`, `aircraft.js` | Jet physics, rooftop clearance, scenic tour, Sky Rings and jet model |
+| `client/src/world/fitout.js`, `surfaces.js`, `plaza.js`, `trees.js` | Interior furniture and merchandise, local materials, public square and street planting |
+| `client/src/world/visitors.js` | Other live visitors and their vehicles |
+| `client/src/ui/discovery.js`, `pins.js`, `icons.js` | Visitor search, guest bookmarks, product links and interactive labels |
 | `client/src/world/env.js`, `sky.js`, `people.js`, `drops.js`, `fx.js`, `avatar.js`, `geo.js`, `textures.js` | Lighting, sky, pedestrians, coin crates, effects, avatars, the `Kit` geometry merger, canvas textures |
 | `client/src/ui/map.js` | The full-screen city map and the minimap |
 | `client/src/ui/panels.js` | Every panel: HQ card, plot, anchor, editor (including the "Screen & billboard" tab), deals, passport, controls and settings (`showControls`), photo (`showPhoto`) |
-| `client/index.html`, `client/styles.css` | Page shell and styles |
+| `client/index.html`, `client/styles.css`, `client/hud.css`, `client/discover.css` | Page shell and styles |
 | `server/index.js`, `server/seo.js`, `server/store.js` | API, crawlable pages, JSON store |
 
 ## City geometry (you will need this)
@@ -78,12 +83,13 @@ docs/     research, feature playbook, deploy guide, owner's task list
 
 ## Checking your work visually
 
-Headless Chromium with SwiftShader renders the city:
+Headless Chromium with SwiftShader can render the local demo. Serve the built `dist/` directory with a local static server on port 4322 for this example.
 
 ```js
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-await page.goto('file://' + process.cwd() + '/dist/demo.html');
-await page.waitForTimeout(6000); await page.click('#introExplore');
+await page.goto('http://127.0.0.1:4322/demo.html');
+await page.waitForSelector('#loading', { state: 'detached', timeout: 90000 });
+await page.click('#flightToggle'); // Start flying from the paused skyline.
 ```
 
 Debug hooks on `window.__bc`:

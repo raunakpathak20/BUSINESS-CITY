@@ -2,7 +2,7 @@
 //   public/     the live app served by server/index.js (BC_MODE = 'server')
 //   dist/demo.html  a single self-contained file that runs the city in the browser (BC_MODE = 'local')
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,24 +12,35 @@ mkdirSync(r('public'), { recursive: true });
 mkdirSync(r('dist'), { recursive: true });
 
 const res = await build({
-  entryPoints: [r('client/src/main.js')], bundle: true, minify: true, format: 'iife', target: 'es2020',
-  write: false, legalComments: 'none', logLevel: 'warning',
+  entryPoints: [r('client/src/start.js')], bundle: true, minify: true, format: 'iife', target: 'es2020',
+  loader: { '.webp': 'dataurl' }, write: false, legalComments: 'none', logLevel: 'warning',
 });
 const js = res.outputFiles[0].text;
-const css = readFileSync(r('client/styles.css'), 'utf8');
+// Include the same local font and asset credits in the live and offline builds.
+const font = readFileSync(r('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2')).toString('base64');
+const credits = ['client/assets/CREDITS.md', 'node_modules/@fontsource-variable/inter/LICENSE', 'node_modules/lucide/LICENSE', 'node_modules/three/LICENSE']
+  .map((path) => readFileSync(r(path), 'utf8')).join('\n');
+const css = `/* ${credits} */
+@font-face{font-family:Inter;src:url(data:font/woff2;base64,${font}) format('woff2');font-weight:100 900;font-display:swap}
+` + ['styles', 'hud', 'discover'].map(name => readFileSync(r('client/' + name + '.css'), 'utf8')).join('\n');
 const html = readFileSync(r('client/index.html'), 'utf8');
 
 writeFileSync(r('public/app.js'), js);
-copyFileSync(r('client/styles.css'), r('public/styles.css'));
+writeFileSync(r('public/product.js'), readFileSync(r('client/src/product.js')));
+const poster = readFileSync(r('client/assets/arrival.webp'));
+writeFileSync(r('public/arrival.webp'), poster);
+writeFileSync(r('public/styles.css'), css.replace('ARRIVAL_IMAGE', '/arrival.webp'));
 writeFileSync(r('public/index.html'), html
   .replace('<html lang="en">', '<html lang="en" data-mode="server">')
   .replace('<!--STYLES-->', '<link rel="stylesheet" href="/styles.css">')
+  .replace('<!--DIRECTORY-->', '<nav aria-label="Browse without 3D"><a href="/city">Businesses</a><a href="/products">Products</a><a href="/deals">Deals</a><a href="/jobs">Jobs</a></nav>')
   .replace('<!--MODE-->', '')
   .replace('<!--SCRIPT-->', '<script src="/app.js" defer></script>'));
 
 const safe = js.replace(/<\/script/gi, '<\\/script');
 writeFileSync(r('dist/demo.html'), html
-  .replace('<!--STYLES-->', `<style>${css}</style>`)
+  .replace('<!--STYLES-->', () => `<style>${css.replace('ARRIVAL_IMAGE', 'data:image/webp;base64,' + poster.toString('base64'))}</style>`)
+  .replace('<!--DIRECTORY-->', '')
   .replace('<!--MODE-->', '<script>window.BC_MODE="local"</script>')
   .replace('<!--SCRIPT-->', () => `<script>${safe}</script>`));
 

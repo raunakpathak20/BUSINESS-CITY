@@ -27,7 +27,7 @@ function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
 
 // The company wordmark: a rounded mark with the initial, then the name. Sharp at any distance.
 export function wordmarkCanvas(def, w = 1024, h = 192, dark = true) {
-  const c = cv(w, h), g = c.getContext('2d');
+  const c = cv(w, h), g = c.getContext('2d', { willReadFrequently: true });
   const bg = dark ? '#0d0f12' : '#ffffff', fg = dark ? '#ffffff' : '#111111';
   g.fillStyle = bg; g.fillRect(0, 0, w, h);
   const m = h * 0.64, mx = h * 0.18, my = (h - m) / 2;
@@ -44,7 +44,7 @@ export function wordmarkCanvas(def, w = 1024, h = 192, dark = true) {
 
 // The services directory by the door: what is inside, floor by floor.
 export function directoryTexture(def, near) {
-  const W = 512, H = 768, c = cv(W, H), g = c.getContext('2d');
+  const W = 512, H = 768, c = cv(W, H), g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = '#0f1216'; g.fillRect(0, 0, W, H);
   g.drawImage(wordmarkCanvas(def, 512, 96), 0, 18);
   g.fillStyle = '#9aa4ae'; g.font = `500 22px ${FONT}`; g.textBaseline = 'top';
@@ -229,7 +229,7 @@ export function buildAnchors(scene, { colliders, kerb, addTrees, pickables }) {
     dir.position.set(dirX, kerb + 1.85, dirZ + iz * 0.16); dir.rotation.y = iz > 0 ? 0 : Math.PI; scene.add(dir);
     colliders.push({ x: dirX, z: dirZ, hw: 1.2, hd: 0.4 });
 
-    colliders.push({ x: tx, z: tz, hw: half, hd: half, h: kerb + H });
+    colliders.push({ x: tx, z: tz, hw: half, hd: half, h: kerb + H + (def.style === 'crown' ? 32 : 18) });
     scene.add(kit.build());
     out.push({ def, id: 'anchor:' + def.id, x: tx, z: tz, half, door: { x: doorX, z: doorZ + iz * 3.2, yaw: iz > 0 ? 0 : Math.PI }, near: nearCount[def.id] || 0 });
   }

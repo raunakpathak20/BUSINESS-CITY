@@ -10,6 +10,8 @@ import {
   DISTRICT_CATEGORY, SCREEN_AD_SLOTS, templateById, DROPS, PASSPORT, CROWD, RACE, LANDMARKS, ANCHORS,
 } from './config.js';
 
+import { productIndex, dailyTrail } from './discovery.js';
+
 export class AppError extends Error {
   constructor(code, message, status = 400) { super(message); this.code = code; this.status = status; }
 }
@@ -35,6 +37,7 @@ export function migrate(db) {
     b.category ||= cat.id;
     b.facade ||= t.facade; b.windows ||= t.windows;
     b.ground ||= cat.ground; b.screen ||= 'network'; b.sign ||= 'fascia';
+    uniqueProductIds(db, b.products || []);
     b.trim ||= '#2b2b2b'; b.glow ||= '#ffd98a';
   }
   db.v = 2;
@@ -52,6 +55,18 @@ export function emptyDB() {
 }
 
 const newId = (db, p) => p + (db.seq++).toString(36) + Math.random().toString(36).slice(2, 7);
+
+// Share links and device bookmarks need stable identifiers within each HQ.
+// Keep existing keys, repairing ambiguous or malformed ones just once.
+function uniqueProductIds(db, products) {
+  const seen = new Set();
+  for (const p of products) {
+    if (typeof p.id !== 'string' || !/^[a-zA-Z0-9_-]{1,20}$/.test(p.id) || seen.has(p.id)) {
+      do { p.id = newId(db, 'pr'); } while (seen.has(p.id));
+    }
+    seen.add(p.id);
+  }
+}
 
 // Sanitisers. Every value that comes from a user passes through these.
 const str = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '');
@@ -266,6 +281,7 @@ export function updateBuilding(db, uid, bid, patch, now) {
       id: str(p.id, 20) || newId(db, 'pr'), name: str(p.name, 50), desc: txt(p.desc, 240), price: str(p.price, 20),
       url: url(p.url), image: image(p.image) ?? null, badge: str(p.badge, 18), floor: Math.max(1, Math.min(MAX_FLOORS, Math.round(Number(p.floor) || 2))),
     })).filter((p) => p.name);
+    uniqueProductIds(db, b.products);
   }
   if ('team' in patch && Array.isArray(patch.team)) b.team = patch.team.slice(0, LIMITS.team).map((t) => ({ name: str(t.name, 40), role: str(t.role, 40), url: url(t.url) })).filter((t) => t.name);
   if ('jobs' in patch && Array.isArray(patch.jobs)) b.jobs = patch.jobs.slice(0, LIMITS.jobs).map((j) => ({ title: str(j.title, 60), url: url(j.url), type: str(j.type, 20) })).filter((j) => j.title);
@@ -328,6 +344,8 @@ export function publicCity(db, now) {
   return {
     plots: Object.fromEntries(Object.entries(db.plots).map(([k, v]) => [k, { buildingId: v.buildingId, kind: v.kind }])),
     buildings, billboards, screenAds, drops,
+    catalog: productIndex(Object.values(db.buildings)),
+    trail: { day: dayKey(now), stops: dailyTrail(buildings, now).map(b => b.id) },
     counts: { total: plots.length, taken, available: plots.length - taken, founders: Object.values(db.users).filter((u) => u.plots.length).length },
     demo: db.demo,
   };

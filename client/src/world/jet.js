@@ -3,32 +3,10 @@
 // threaded between the towers. Flying is the fastest way to see the whole city, and seeing the
 // skyline from above is what makes people want their own tower in it.
 import * as THREE from 'three';
-import { Kit } from './geo.js';
+export { jetModel } from './aircraft.js';
 import { labelTexture } from './textures.js';
 
-export const JET = { min: 16, cruise: 42, max: 95, floor: 4, ceiling: 420 };
-
-export function jetModel(accent = '#2f6bff') {
-  const k = new Kit();
-  k.cyl(0.85, 0.75, 9, 16, '#f4f5f7', { rx: Math.PI / 2 }, 'metal');
-  k.add(new THREE.ConeGeometry(0.85, 3.2, 16), '#f4f5f7', 'metal', { z: 6.1, rx: Math.PI / 2 });
-  k.sphere(1, '#1b2836', { y: 0.55, z: 2.3, sx: 0.62, sy: 0.55, sz: 1.9 }, 'glass', 16, 12);
-  for (const s of [-1, 1]) {
-    k.box(5.4, 0.16, 2.6, '#e9ebee', { x: s * 3.1, y: -0.15, z: -0.6, ry: s * 0.32 }, 'metal');
-    k.box(0.5, 0.18, 0.8, s > 0 ? '#ff3b30' : '#34c759', { x: s * 5.6, y: -0.12, z: -1.6 }, 'glow'); // nav lights
-    k.box(2.2, 0.12, 1.1, '#e9ebee', { x: s * 1.4, y: 0.1, z: -4.3, ry: s * 0.3 }, 'metal');
-    k.cyl(0.42, 0.38, 2.4, 12, '#2b2e33', { x: s * 1.05, y: 0.1, z: -3.9, rx: Math.PI / 2 }, 'metal');
-    k.cyl(0.3, 0.3, 0.05, 12, '#ffb14a', { x: s * 1.05, y: 0.1, z: -5.12, rx: Math.PI / 2 }, 'glow');
-  }
-  k.box(0.14, 2.2, 1.9, accent, { y: 1.2, z: -4.1, rx: -0.35 }, 'metal');
-  k.box(0.05, 0.25, 8.5, accent, { x: 0.86, y: 0, z: 0.4 }); k.box(0.05, 0.25, 8.5, accent, { x: -0.86, y: 0, z: 0.4 });
-  const g = k.build({ shadow: true, receive: false });
-  // afterburner flames grow with the throttle
-  const flameM = new THREE.MeshBasicMaterial({ color: 0xff9a3c, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const flames = [-1, 1].map((s) => { const f = new THREE.Mesh(new THREE.ConeGeometry(0.3, 2.4, 10, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -1.2), flameM); f.position.set(s * 1.05, 0.1, -5.15); g.add(f); return f; });
-  g.userData.flames = flames;
-  return g;
-}
+export const JET = { min: 12, cruise: 34, max: 86, floor: 16, ceiling: 420 };
 
 // Arcade flight model. input: { throttle, turn (+1 = left), climb }, topAt(x, z) -> roof height or -Infinity
 export function createJetPhysics() {
@@ -44,35 +22,58 @@ export function createJetPhysics() {
       st.h += st.roll * 1.05 * dt * (0.65 + 0.35 * Math.min(1, st.v / 45));
       st.pitch += (climb * 0.55 - st.pitch) * Math.min(1, dt * 2.5);
       // keep inside the map: gently turn back toward the centre
-      const r = Math.hypot(pos.x, pos.z);
+      const r = Math.max(Math.abs(pos.x), Math.abs(pos.z));
       if (r > bound) { const want = Math.atan2(-pos.x, -pos.z); let d = want - st.h; d = Math.atan2(Math.sin(d), Math.cos(d)); st.h += d * Math.min(1, dt * 1.2); }
       const cp = Math.cos(st.pitch);
       pos.x += Math.sin(st.h) * cp * st.v * dt;
       pos.z += Math.cos(st.h) * cp * st.v * dt;
       st.y += Math.sin(st.pitch) * st.v * dt;
-      const floor = Math.max(groundAt(pos.x, pos.z) + JET.floor, topAt(pos.x, pos.z) + 3);
-      if (st.y < floor) { st.y += (floor - st.y) * Math.min(1, dt * 8); if (st.pitch < 0) st.pitch *= 0.5; }
-      st.y = Math.min(JET.ceiling, st.y);
+      // Project forward and start climbing before the nose reaches a wall.
+      // A hard lower bound protects the wingtips during a sudden turn.
+      const floor = Math.max(groundAt(pos.x, pos.z) + JET.floor, topAt(pos.x, pos.z) + 9);
+      let safe = floor;
+      for (let ahead = 8; ahead <= 248; ahead += 8) {
+        const roof = topAt(pos.x + Math.sin(st.h) * ahead, pos.z + Math.cos(st.h) * ahead);
+        safe = Math.max(safe, roof + 21 - ahead * 1.22);
+      }
+      if (st.y < safe) {
+        st.y += (safe - st.y) * (1 - Math.exp(-dt * 6));
+        st.pitch += (.42 - st.pitch) * (1 - Math.exp(-dt * 4));
+      }
+      st.y = THREE.MathUtils.clamp(st.y, floor, JET.ceiling);
       pos.y = st.y;
       return st.v;
     },
-    pose(mesh, t) {
+    pose(mesh) {
       mesh.rotation.set(-st.pitch, st.h, -st.roll, 'YXZ');
-      const f = 0.6 + (st.v - JET.min) / (JET.max - JET.min) * 1.4;
-      for (const fl of mesh.userData.flames) { fl.scale.set(1, 1, f * (0.9 + Math.sin(t * 40) * 0.1)); }
     },
   };
 }
 
 // ---------- Sky Rings: a timed course ----------
-export function createRings(scene) {
-  const course = [];
-  const N = 14;
-  for (let i = 0; i < N; i++) {
-    const a = (i / N) * Math.PI * 2;
-    const rad = 210 + Math.sin(a * 3) * 90;
-    course.push(new THREE.Vector3(Math.cos(a) * rad, 34 + Math.sin(a * 2 + 1) * 22 + (i % 4 === 0 ? 18 : 0), Math.sin(a) * rad));
+export function ringCourse(topAt = () => 0) {
+  const count = 14;
+  const course = Array.from({ length: count }, (_,i) => {
+    const a = i / count * Math.PI * 2;
+    const rad = 238 + Math.sin(a*3)*22;
+    return new THREE.Vector3(Math.cos(a)*rad, 0, Math.sin(a)*rad);
+  });
+  // Include the launch approach and every leg between gates. The player can
+  // fly a whole lap at one altitude even after a new HQ has been built.
+  let height = 125;
+  for (let i = 0; i < count; i++) {
+    const p = course[i], q = course[(i+1)%count], len = p.distanceTo(q);
+    for (let d = i ? 0 : -68; d < len; d += 4) {
+      const x = p.x + (q.x-p.x)*d/len, z = p.z + (q.z-p.z)*d/len;
+      height = Math.max(height, topAt(x,z) + 31);
+    }
   }
+  for (const p of course) p.y = Math.min(JET.ceiling - 12, height);
+  return course;
+}
+
+export function createRings(scene) {
+  const course = ringCourse(), N = course.length;
   const mats = {
     next: new THREE.MeshBasicMaterial({ color: 0x46f0ff, toneMapped: false }),
     idle: new THREE.MeshBasicMaterial({ color: 0xfff1c2, toneMapped: false, transparent: true, opacity: 0.55 }),
@@ -90,10 +91,11 @@ export function createRings(scene) {
     tag.position.copy(p).add(new THREE.Vector3(0, i === 0 ? 16 : 13.5, 0)); scene.add(tag);
     return { m, tag, p };
   });
-  const race = { on: false, next: 0, t0: 0, best: Number(localStorage.getItem('bc.ringsBest')) || 0 };
+  const race = { on: false, next: 0, t0: 0, best: 0 };
+  try { race.best = Number(localStorage.getItem('bc.ringsBest')) || 0; } catch {}
   // Rings show only while you fly, so they never clutter the street or the skyline.
   // Before a race: only START. During a race: the ring to fly through, and a faint one after it.
-  let shown = null;
+  let shown = null, leftStart = true;
   const show = (flying) => {
     const key = !flying ? 'off' : race.on ? 'r' + race.next : 'start';
     if (key === shown) return; shown = key;
@@ -103,10 +105,17 @@ export function createRings(scene) {
       r.m.visible = vis; r.tag.visible = vis && (race.on ? i === nx : true);
     });
   };
-  const paint = () => rings.forEach((r, i) => { r.m.material = !race.on ? (i === 0 ? mats.next : mats.idle) : i < race.next ? mats.done : i === race.next % N ? mats.next : mats.idle; });
+  const paint = () => rings.forEach((r, i) => { r.m.material = !race.on ? (i === 0 ? mats.next : mats.idle) : i === race.next % N ? mats.next : i < race.next ? mats.done : mats.idle; });
   paint(); show(false);
   return {
     race, course,
+    fit(roofAt) {
+      const route = ringCourse(roofAt);
+      rings.forEach(({p,m,tag}, i) => {
+        p.copy(route[i]); m.position.copy(p);
+        tag.position.y = p.y + (i ? 13.5 : 16);
+      });
+    },
     setSponsors(names) {
       rings.forEach((r, i) => {
         if (i === 0) return;
@@ -120,11 +129,15 @@ export function createRings(scene) {
       show(flying);
       if (!flying) return null;
       for (const r of rings) if (r.m.visible) r.m.rotation.z += 0.01;
+      if (!leftStart) {
+        leftStart = course[0].distanceTo(pos) > 16;
+        if (!leftStart) return null;
+      }
       const target = rings[race.on ? race.next % N : 0];
       if (target.p.distanceTo(pos) < 11) {
         if (!race.on) { race.on = true; race.next = 1; race.t0 = t; paint(); return { type: 'start' }; }
         if (race.next === N) {
-          race.on = false; const ms = Math.round(time * 1000); const pb = !race.best || ms < race.best;
+          race.on = false; leftStart = false; const ms = Math.round(time * 1000); const pb = !race.best || ms < race.best;
           if (pb) { race.best = ms; try { localStorage.setItem('bc.ringsBest', String(ms)); } catch {} }
           paint(); return { type: 'finish', ms, pb };
         }
@@ -133,6 +146,6 @@ export function createRings(scene) {
       if (race.on && time > 300) { race.on = false; paint(); return { type: 'timeout' }; }
       return null;
     },
-    cancel() { race.on = false; paint(); show(false); },
+    cancel() { race.on = false; leftStart = true; paint(); show(false); },
   };
 }
