@@ -30,7 +30,9 @@ export function createDiscovery(app) {
   const savedProducts = () => catalog().filter(p => saves.has(itemKey(p.bid, p.id)) && business(p.bid)).reverse();
   function mini() {
     const bar = $('#questMini'), t = app.city.trail;
-    $('#saved').classList.toggle('hasSaved', savedProducts().length > 0);
+    const button = app.photoMode ? $('#photoSaved') : $('#saved');
+    button.classList.toggle('hasSaved', savedProducts().length > 0);
+    if (app.photoMode) return;
     bar.hidden = !t?.stops?.length || !!app.inside;
     if (!t?.stops?.length) return;
     if (t.day !== progress.day || !Array.isArray(progress.seen)) progress = { day: t.day, seen: [] };
@@ -168,6 +170,7 @@ export function createDiscovery(app) {
   }
   function showcase(b) {
     openPanel(b.name, `<p class="muted">${b.anchor ? 'Services' : 'Shop'} · ${b.products.length} ${sample(b)}</p>
+      ${b.products.length ? '' : '<p>This HQ has no products on display yet.</p>'}
       <div id="stock"></div>`, root => itemRows($('#stock', root), b.products, () => showcase(b), b));
   }
   async function enterFloor(b, p) {
@@ -198,10 +201,10 @@ export function createDiscovery(app) {
       <p>${h(p.desc)}</p>${buy}
       <p class="fine">${b.demo ? 'Fictional product. No payment or personal details are collected.' : p.url ? 'You’ll finish on the seller’s website. Check the price, terms and delivery there.' : ''}</p>
       <div class="row">${saveButton(b, p, true)}<button class="btn" id="shareProduct">${icon('share')} Share</button></div>
-      <button class="result" id="seeItem">${icon('hq', 25)}<span><small>See in 3D · Floor ${floorOf(b, p)}</small><b>${h(b.name)}</b></span>${icon('arrow')}</button>
+      ${app.photoMode ? '' : `<button class="result" id="seeItem">${icon('hq', 25)}<span><small>See in 3D · Floor ${floorOf(b, p)}</small><b>${h(b.name)}</b></span>${icon('arrow')}</button>`}
     </div>`, root => {
       $('.backLink', root).onclick = back;
-      $('#seeItem', root).onclick = () => enterFloor(b, p);
+      if (!app.photoMode) $('#seeItem', root).onclick = () => enterFloor(b, p);
       $('[data-save]', root).onclick = () => { toggle(b, p); product(b, pid, back); };
       $('#shareProduct', root).onclick = async () => {
         if (await copy(itemUrl)) return toast('Product link copied.', 'good');

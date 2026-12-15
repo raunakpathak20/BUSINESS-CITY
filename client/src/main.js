@@ -13,7 +13,7 @@ import { createDrops } from './world/drops.js';
 import { jetModel, createJetPhysics, createRings, JET } from './world/jet.js';
 import { createVortices } from './world/aircraft.js';
 import { skylineIndex, flightObstacles, scenicRoute, landingSite } from './world/flight.js';
-import { icon, decorate } from './ui/icons.js';
+import { icon, decorate, initialsLogo } from './ui/icons.js';
 import { cityPins } from './ui/pins.js';
 import { createDiscovery } from './ui/discovery.js';
 import { createVisitors } from './world/visitors.js';
@@ -96,7 +96,6 @@ const bColliders = new Map();     // bid -> collider
 let interior = null;              // { b, floor, view }
 let currentDistrict = '';
 let nearest = null;
-const logoCache = new Map();
 
 const app = {
   // In the Claude artifact viewer, files are saved through its downloads capability (see showPhoto).
@@ -168,15 +167,7 @@ const app = {
   },
   setAvatar(c) { setAvatarColors(player, c); },
   photo: () => takePhoto(),
-  initialsLogo(name, color) {
-    const k = name + color;
-    if (logoCache.has(k)) return logoCache.get(k);
-    const c = document.createElement('canvas'); c.width = c.height = 96;
-    const g = c.getContext('2d'); g.fillStyle = color || '#111'; g.fillRect(0, 0, 96, 96);
-    g.fillStyle = '#fff'; g.font = '700 42px "Space Grotesk", Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(String(name || '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?', 48, 52);
-    const u = c.toDataURL(); logoCache.set(k, u); return u;
-  },
+  initialsLogo,
 };
 
 const discovery = createDiscovery(app);

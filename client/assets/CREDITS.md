@@ -4,7 +4,7 @@ The sky uses [Sunflowers Pure Sky](https://polyhaven.com/a/sunflowers_puresky) b
 Sergej Majboroda and Jarod Guest, released under [CC0](https://polyhaven.com/license).
 The 4096 × 2048 WebP is a compressed copy of the tone-mapped panorama.
 The city, aircraft, interiors, vehicles and storefronts are procedural geometry.
-The arrival image is a browser capture of that scene in the sample city, with the controls hidden.
+The arrival and photo tour images are browser captures of those scenes in the sample city with the controls hidden.
 
 Inter is distributed under the SIL Open Font License. Icons come from Lucide.
 The build embeds the font, icon and Three.js licenses in both outputs.

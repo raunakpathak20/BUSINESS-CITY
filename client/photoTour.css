@@ -1,0 +1,83 @@
+/* The photo tour stays available on devices without WebGL. */
+.photos > :not(#loading, #panel, #modal, #toasts, svg) { display: none !important }
+.photos #panel { z-index: 60 }
+.photos #modal { z-index: 70 }
+.photos #toasts { z-index: 80 }
+.photos:has(#panel:not([hidden])) .tourStrip { visibility: hidden }
+#photoSaved.hasSaved svg { fill: var(--mint); color: var(--mint) }
+#loading.photoTour {
+  --pad: clamp(18px, 3.4vw, 58px);
+  padding: var(--pad);
+  text-align: left;
+  background: #112535;
+  isolation: isolate;
+}
+.tourScene, .tourScene::before { position:absolute; inset:0 }
+.tourScene {
+  z-index: -1; background-position: center; background-size:cover;
+}
+.tourScene::before {
+  content:""; background:linear-gradient(180deg,#001527ac,transparent 24%,transparent 58%,#02121dc7 91%,#03121deb);
+}
+.tourHead,.tourFoot { width: 100%; display:flex; justify-content:space-between; gap:16px }
+.tourHead,.tourRight,.tourActions,.tourTitle small,.photoTour nav { display:flex; align-items:center }
+.tourHead { position:relative }
+.tourHead .arrivalTitle { font-size: clamp(21px, 2.2vw, 34px); white-space:nowrap }
+.tourHead nav,.tourStrip { background: var(--glass); padding:5px; border:1px solid var(--stroke); border-radius:16px }
+.tourHead nav a, .tourHead button, .tourActions button { display:inline-flex; justify-content:center; align-items:center; gap:8px; text-decoration:none; color:white; font-weight:600; font-size:14px; min-height:42px; padding:0 15px; border-radius:12px }
+.tourHead nav a:hover { background:#ffffff24 }
+.tourRight,.tourActions { gap:9px }
+#photoSaved,.tourActions .glass { border-radius:50%; padding:0; width:44px; height:44px }
+.tourActions .glass { border-color:#ffffff6b }
+.tourHelp { position:absolute; right:0; top:calc(100% + 10px); width:min(350px,100%); padding:20px; z-index:1 }
+.tourHelp p { font-size:14px; margin:6px 0 22px }
+.tourHelp a { display:inline-block; text-decoration:none }
+.tourFoot { align-items: flex-end; gap:20px }
+.tourTitle small { font-weight:650; gap:9px; text-shadow:0 1px 5px #05131f; font-size:14px }
+.tourTitle small .ic { color:var(--mint) }
+.tourTitle small span { padding:2px 8px; background:#0c263bbf; border-radius:8px; white-space:nowrap }
+.tourTitle h1 { margin:8px 0 22px; font-size:clamp(32px,3.3vw,66px); letter-spacing:-.05em; line-height:1.08; text-shadow:0 2px 14px #00132177 }
+.tourActions .cta { color:#062821; height:47px; gap:10px; font-weight:680 }
+.tourStrip { display:grid; grid-template-columns: repeat(7,1fr); gap:5px; width:min(51%,755px); padding:7px; border-radius:17px }
+.tourStrip button { background-size:cover; background-position:center; aspect-ratio:1.45; border:0; border-radius:9px; opacity:.74 }
+.tourStrip button:hover {opacity:1}
+.tourStrip button[aria-pressed=true] { opacity:1; outline:3px solid var(--mint); outline-offset:-2px }
+@media(max-width:930px) {
+  .tourHead nav a { padding:0 8px; min-height:34px; font-size:13px }
+  .tourHead button { font-size:13px; padding:0 9px }
+  .tourStrip button { aspect-ratio:1.15 }
+}
+@media(max-width:755px) {
+  .tourHead { flex-wrap:wrap; gap:12px }
+  .tourHead .arrivalTitle { font-size:19px }
+  .tourRight { gap:6px }
+  .tourHead nav { order:3; justify-content:space-around; width:100%; padding:3px }
+  .tourHead nav a { min-height:34px; padding:0 6px; font-size:12px }
+  .tourHead button, #photoSaved { min-height:36px; height:36px; font-size:12px; gap:5px }
+  #photoSaved { width:36px }
+  .tourFoot { flex-direction:column; align-items:stretch; gap:18px }
+  .tourTitle small { font-size:12px }
+  .tourTitle h1 { margin-bottom:15px }
+  .tourActions .cta { margin-right:auto; font-size:13px; height:43px; gap:6px; padding:0 11px }
+  .tourStrip { width:100%; padding:5px; gap:4px }
+  .tourStrip button { border-radius:7px; aspect-ratio:1 }
+  .tourScene::before {background:linear-gradient(180deg,#001528a8,transparent 27%,transparent 53%,#051322e8 95%)}
+}
+@media(max-width:375px) {
+  #loading.photoTour { --pad:12px }
+  #try3D .ic { display:none }
+  .tourActions {gap:6px}
+  .tourTitle h1 { font-size:27px }
+  .tourHead .arrivalTitle { font-size:17px }
+}
+@media(max-height:510px) {
+  #loading.photoTour { padding:10px 15px }
+  .tourFoot { flex-direction:row; align-items:flex-end }
+  .tourStrip { max-width:44% }
+  .tourStrip button { aspect-ratio:1 }
+  .tourTitle h1 { font-size:24px; margin:3px 0 8px }
+  .tourTitle small { font-size:11px }
+  .tourActions .cta,.tourActions .glass { min-height:36px; height:36px; font-size:12px }
+  .tourHelp { max-height:50vh; overflow-y:auto }
+}
+@media(max-height:510px) and (max-width:632px) { .tourStrip {display:none} }

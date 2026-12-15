@@ -51,3 +51,14 @@ export function decorate(root = document) {
     el.innerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 18);
   });
 }
+
+const logoCache = new Map();
+export function initialsLogo(name, color) {
+  const k = name + color;
+  if (logoCache.has(k)) return logoCache.get(k);
+  const c = document.createElement('canvas'); c.width = c.height = 96;
+  const g = c.getContext('2d'); g.fillStyle = color || '#111'; g.fillRect(0, 0, 96, 96);
+  g.fillStyle = '#fff'; g.font = '700 42px "Space Grotesk", Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(String(name || '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?', 48, 52);
+  const u = c.toDataURL(); logoCache.set(k, u); return u;
+}

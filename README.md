@@ -31,6 +31,8 @@ Try **Discover → Products** and search for **chai kit** in the sample city. Sa
 
 The live server has a lightweight product directory at `/products` that works without WebGL or JavaScript. Each `/product/:bid/:pid` page links to the corresponding showroom at `/#product-<bid>/<pid>`. Real products link out to the seller’s checkout. Fictional products offer a clearly marked simulation that collects no payment or delivery details.
 
+Browsers without WebGL 2 open a seven-stop photo tour. It uses captures of the sample city and keeps product search, saved items and merchant links available. Open `/?tour=photos` to use the same mode on any device.
+
 See [visitor research and launch experiments](docs/VISITOR_DISCOVERY.md) and [art and font credits](client/assets/CREDITS.md).
 
 ## What is where

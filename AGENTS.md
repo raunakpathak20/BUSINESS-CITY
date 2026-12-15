@@ -34,7 +34,7 @@ docs/     research, feature playbook, deploy guide, owner's task list
 | `shared/engine.js` | All rules. `BUILDING_FIELDS` lists what an owner may edit. `cleanScreenMsg` and `cleanRoofSign` clean the screen and billboard inputs |
 | `shared/discovery.js` | Lightweight product index, search and daily trail selection |
 | `shared/seed.js` | Fictional demo startups (`demo: true`) |
-| `client/src/start.js` | Starts the 3D app and preserves the server directory links if WebGL is unavailable |
+| `client/src/start.js` | Starts the 3D app or the accessible sample photo tour (`ui/photoTour.js`) when WebGL 2 is unavailable |
 | `client/src/main.js` | Boot, game loop (`frame()`), player and vehicle control, camera, interiors, HUD, keyboard, routes (`#product-<bid>/<pid>`, `#b-<id>`, `#b-anchor:<id>`, `#at-x_z_yaw`, `#ref-<code>`), photo mode |
 | `client/src/world/city.js` | Road grid, kerbs, sidewalks, signals, street furniture, metro, plot markers. Calls `manhattan.js` and `anchors.js` |
 | `client/src/world/manhattan.js` | The outer ring of NYC style towers, Founders Park, the river, bridges and the far skyline |
