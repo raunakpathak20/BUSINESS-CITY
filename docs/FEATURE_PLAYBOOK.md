@@ -214,6 +214,35 @@ Two-sided platforms die if one side is empty [31][32]. So **visitors get their o
 - **Psychology / growth:** findability [58]; link previews make shares look trustworthy [34].
 - **Abuse protection:** sample HQs are `noindex` and not in the sitemap; outbound links are `nofollow`.
 
+## 37. A New York style city
+- **How:** the 6 × 6 startup core sits inside two rings of NYC style towers (setbacks, water towers, crowns), with Founders Park, a riverside promenade, two bridges and a far skyline. The city is 1 km × 1 km. Background towers are calm, so the startup HQs stand out.
+- **Psychology:** legibility and landmarks [61]; less clutter [62]; place illusion [47].
+- **Metric:** time in the city per visit; share of visitors who leave Founders Square.
+
+## 38. Anchor HQs and plots next door
+- **How:** four large anchor towers (Frontier Labs, Nimbus, Haven AI, Bazaar One; fictional until real companies sign). Each has a forecourt, a services directory and a double-height lobby with its services on show. 32 plots are flagged "Next to X HQ" on the street, in the plot card and on the map.
+- **Psychology / economics:** the anchor-store effect [59][60].
+- **Abuse protection:** no real names or logos without a signed agreement. To add a real tenant, edit `ANCHORS` in `shared/config.js`.
+- **Metric:** claim rate of near-anchor plots compared with the others; visits per anchor.
+
+## 39. Clear plots, steady screens, rooftop billboards
+- **How:** empty plots are lawns marked AVAILABLE (gold for prime) with an availability board; the hologram shows only near the plot. LED screens redraw only while a slide moves, never fade to black, and are drawn at 2× resolution. Owners can set their own message (title, text, colours) on their screen, and put a billboard with their logo and name on the roof, from Edit HQ > Screen & billboard.
+- **Psychology:** clutter [62]; active frontages [50]; ads labelled [43][48].
+- **Metric:** share of HQs with a custom screen or roof sign; screen ad bookings.
+
+## 40. City map
+- **How:** M or the Map button. Shows you, every street name, districts, the park, the river, anchors, open plots (green, prime gold), HQs, deals and coin crates. Zoom, pan, search, and click a place to see it or go there. The info line states the city size and how many plots are open.
+- **Psychology:** legibility [61]; real numbers, not fake scarcity [42].
+
+## 41. Driving feel, controls and settings
+- **How:** smoothed steering that returns to centre, street assist that lines the car up with the street, body roll and pitch, wheels that steer and spin, a chase camera that pulls back at speed, a gear dial (D, N, R), engine sound you can turn off, and a brake button on phones. The ? key opens the controls for the mode you are in, plus settings (street assist, sound, HD, night).
+- **Psychology:** aesthetic-usability effect [33]; sensible defaults [35].
+
+## 42. Photo mode and spot links
+- **How:** P (or the Photo button) takes a picture of what you see with a caption strip (Business City, place, date). Save it, share it (phones), or copy a link (`#at-x_z_yaw`) that drops a friend on the same spot.
+- **Psychology / growth:** social currency and shareable content [29][30]; built-in sharing loop [57].
+- **Metric:** photos taken per 100 visits; arrivals through spot links.
+
 ## 23. Directory, search and Metro
 - **How:** search by name or tagline, filter by district and status (Hiring, Raising, For sale, Acquiring), one tap to go there.
 - **Psychology:** ability in the Fogg model [27]: low-effort paths for people who came with a goal.

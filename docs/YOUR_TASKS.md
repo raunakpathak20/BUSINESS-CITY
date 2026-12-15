@@ -29,13 +29,18 @@ The software is built. These steps need your identity, your money, your signatur
 ## 4. Accounts I did not set up for you
 - [ ] **Email provider** (for example Amazon SES, Postmark or Resend) for password reset, email verification, receipts and "your floors expire in 3 days" reminders. Tell me which one and I will wire it in.
 - [ ] **Error monitoring** (for example Sentry) and **privacy-friendly analytics** (for example Plausible). Add a cookie/consent notice if your analytics needs one.
-- [ ] **GitHub repository**: create a private repo and give me access (or tell me its name) if you want me to push this code.
+- [x] **GitHub repository**: done. The code is on `main` in your repo, with `AGENTS.md` so another AI agent or developer can carry on.
 
 ## 5. Content and community (before launch)
 - [ ] **Recruit the Founding 500**: real startups that build their HQ before launch. A city with no buildings will not attract visitors; this is the most important task on this list.
 - [ ] Recruit 5–10 real **investors** for Investor Row and verify them yourself.
 - [ ] A **sponsor and prize** for the first Pitch Battle.
 - [ ] A **brand designer** for the final logo and identity (the current look is a clean placeholder system).
+
+## 5b. Anchor companies (the big HQs)
+- [ ] The four anchors (Frontier Labs, Nimbus, Haven AI, Bazaar One) are **fictional on purpose**. Using Google, OpenAI, Anthropic or any real company's name or logo without permission could be trademark infringement or a false claim of endorsement.
+- [ ] To use a real company: get **written permission** (a simple brand-use or partnership agreement that covers the name, logo and the services you list). Then change its entry in `ANCHORS` in `shared/config.js`. The tower, lobby, map and plot labels update by themselves.
+- [ ] Decide whether plots next to an anchor should cost more. The code already flags them (`near` in `generatePlots`), so adding a premium is a small change in `shared/engine.js`.
 
 ## 6. Running it (every week)
 - [ ] Review **reports** daily: `GET /api/admin/overview` with your admin token; take down bad HQs with `POST /api/admin/buildings/<id>/archive`.

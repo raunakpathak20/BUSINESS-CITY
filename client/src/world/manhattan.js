@@ -97,8 +97,8 @@ export function buildManhattan(scene, { colliders, kerb, addTrees }) {
   const night = [...shopMats];
   const mat = (look) => {
     if (!mats.has(look.id)) {
-      const m = scatterLights(facadeMaterial(look, 'city-' + look.id), 0.62);
-      m.userData.nightBase = 0; m.userData.nightGain = 0.9;
+      const m = scatterLights(facadeMaterial(look, 'city-' + look.id), 0.45);
+      m.userData.nightBase = 0; m.userData.nightGain = 0.72;
       mats.set(look.id, m); sideLists.set(look.id, []); night.push(m);
     }
     return look.id;

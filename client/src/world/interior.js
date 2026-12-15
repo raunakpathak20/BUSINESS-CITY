@@ -9,7 +9,8 @@ import { Kit, KIT_MATS, rng, shade } from './geo.js';
 import { productCardTexture, logoTexture } from './textures.js';
 import { makeAvatar, setPose, animateAvatar } from './avatar.js';
 import { vehicleModel } from './vehicles.js';
-import { withLook } from '../../../shared/config.js';
+import { withLook, ANCHORS } from '../../../shared/config.js';
+import { wordmarkCanvas, directoryTexture } from './anchors.js';
 
 export const ROOM = { W: 26, D: 26 };
 const W = ROOM.W, D = ROOM.D;
@@ -433,7 +434,9 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
   const r = rng(b.id + ':' + floor);
   const kind = KIND[b.category] || 'office';
   const ground = floor === 1;
-  const H = ground ? 6 : 4.2;
+  const anchor = b.anchor ? ANCHORS.find((a) => a.id === b.anchor) : null;
+  const grand = !!anchor && ground; // anchor HQs get a double-height lobby
+  const H = grand ? 9 : ground ? 6 : 4.2;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(night > 0.5 ? 0x0b1020 : 0xdfe9f2);
   if (renderer) { scene.environment = envFor(renderer); scene.environmentIntensity = 0.5; }
@@ -466,7 +469,7 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
   }
   scene.add(sun, sun.target);
   for (const [x, z] of [[-6.5, -6.5], [6.5, -6.5], [-6.5, 6.5], [6.5, 6.5]]) {
-    const pl = new THREE.PointLight(0xffe6c4, (ground ? 38 : 24) * (0.7 + night * 0.6), 20, 2); pl.position.set(x, H - 0.4, z); scene.add(pl);
+    const pl = new THREE.PointLight(0xffe6c4, (grand ? 70 : ground ? 38 : 24) * (0.7 + night * 0.6), grand ? 26 : 20, 2); pl.position.set(x, H - 0.4, z); scene.add(pl);
   }
 
   // ----- Shell: floor, walls, ceiling -----
@@ -596,7 +599,12 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
 
   // ----- Right side: jobs screen, perk kiosk, website totem, data room -----
   const jobsX = ground ? W / 2 - 0.06 : W / 2 - 3;
-  if (ground) {
+  if (grand) {
+    const sv = plane(2.6, 3.9, basic(directoryTexture(anchor, 0)));
+    sv.rotation.y = -Math.PI / 2; sv.position.set(W / 2 - 0.06, 2.6, -7.5); scene.add(sv);
+    k.box(0.06, 4.02, 2.72, '#0d0d0d', { x: W / 2 - 0.03, y: 2.6, z: -7.5 }, 'metal');
+    pickable(sv, { type: 'board' }, 'See all services in this HQ', W / 2 - 1.6, -7.5);
+  } else if (ground) {
     const jt = b.jobs.length ? b.jobs.slice(0, 5).map((j) => `• ${j.title}${j.type ? ' (' + j.type + ')' : ''}`).join('   ') : 'No open roles right now. Follow us to hear first.';
     const jobs = plane(3.4, 1.9, basic(plaqueTex(b.jobs.length ? "We're hiring" : 'Careers', jt, '#2f6bff', true)));
     jobs.rotation.y = -Math.PI / 2; jobs.position.set(jobsX, 2.2, -7.5); scene.add(jobs);
@@ -771,6 +779,29 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
   npc({ x: -2, z: 4, pose: 'walk', path: [[-2, 4], [2, -2], [-3, -6], [-8, 0], [-4, 7]] });
   if (productsHere.length > 1) npc({ x: 3, z: 0, pose: 'walk', path: [[3, 0], [-3, 2], [-1, 8], [4, 5]] });
 
+  if (grand) {
+    // the company name, big, above the board, on a dark band
+    const wm = wordmarkCanvas(anchor, 1536, 288, true);
+    const wmT = tex(wm); const wmW = 13, wmH = wmW * 288 / 1536;
+    const wmP = plane(wmW, wmH, basic(wmT)); wmP.position.set(0, 7.1, -D / 2 + 0.07); scene.add(wmP);
+    k.box(wmW + 0.3, wmH + 0.3, 0.06, '#0d0f12', { x: 0, y: 7.1, z: -D / 2 + 0.035 }, 'metal');
+    // a light ring hanging over a round planter bench in the middle of the lobby
+    const ringG = new THREE.TorusGeometry(2.7, 0.07, 8, 96);
+    const ringMesh = new THREE.Mesh(ringG, basic(null, { color: new THREE.Color(anchor.glow) })); ringMesh.rotation.x = Math.PI / 2; ringMesh.position.set(0, H - 2.4, 4.6); scene.add(ringMesh);
+    for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2; k.cyl(0.01, 0.01, 2.4, 4, '#888', { x: Math.cos(a) * 2.7, y: H - 1.2, z: 4.6 + Math.sin(a) * 2.7 }, 'metal'); }
+    k.cyl(1.45, 1.5, 0.46, 40, '#e9e5dd', { x: 0, y: 0.23, z: 4.6 });
+    k.cyl(1.2, 1.2, 0.5, 40, '#3c2e22', { x: 0, y: 0.48, z: 4.6 });
+    // low planting, so the board and the name stay in view as you walk in
+    for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2; k.sphere(0.42 + (i % 3) * 0.08, ['#4f7d3a', '#5d8f45', '#46713a'][i % 3], { x: Math.cos(a) * 0.75, y: 0.95, z: 4.6 + Math.sin(a) * 0.75 }, 'leaf'); }
+    k.sphere(0.5, '#6a9a4c', { x: 0, y: 1.15, z: 4.6 }, 'leaf');
+    solid(0, 4.6, 3, 3);
+    npc({ x: 1.45, z: 4.6, ry: Math.PI / 2, pose: 'sit' }); npc({ x: -1.45, z: 4.6, ry: -Math.PI / 2, pose: 'sit' });
+    // accent light lines in the ceiling, running to the back wall
+    for (const x of [-4.8, 4.8]) k.box(0.08, 0.04, D - 4, anchor.accent === '#111111' ? '#ffffff' : anchor.accent, { x, y: H - 0.04, z: 0 }, 'glow');
+    // a staff host at the services wall
+    npc({ x: W / 2 - 2, z: -5.6, ry: -Math.PI / 2, pose: 'walk', staff: true });
+  }
+
   const furniture = k.build({ shadow: quality === 'high', receive: true });
   scene.add(furniture);
 
@@ -787,12 +818,12 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
 
   // ----- The visitor (you) -----
   const me = makeAvatar(avatar); me.userData.bag.visible = false;
-  const spawn = ground ? { x: 0, z: D / 2 - 2.2, ry: Math.PI } : { x: -W / 2 + 2.2, z: -1.7, ry: Math.PI / 2 };
+  const spawn = ground ? { x: 0, z: D / 2 - 4.2, ry: Math.PI } : { x: -W / 2 + 2.2, z: -1.7, ry: Math.PI / 2 };
   me.position.set(spawn.x, 0, spawn.z); me.rotation.y = spawn.ry; scene.add(me);
 
   // ----- Camera (third person, stays inside the room) -----
   const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 260);
-  const cam = { yaw: ground ? 0 : -Math.PI / 2, pitch: 0.3, dist: 5.6 };
+  const cam = { yaw: ground ? 0 : -Math.PI / 2, pitch: 0.24, dist: 5.6 };
   let walkTo = null, speed = 0, nearest = null;
 
   const free = (x, z, rr = 0.32) => {
@@ -809,6 +840,9 @@ export function buildInterior(b0, floor, { renderer, night = 0, quality = 'high'
     want.set(target.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, target.y + Math.sin(cam.pitch) * cam.dist, target.z + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist);
     want.x = Math.max(-W / 2 + 0.3, Math.min(W / 2 - 0.3, want.x));
     want.z = Math.max(-D / 2 + 0.3, Math.min(D / 2 - 0.3, want.z));
+    // when a wall pushes the camera in, lower it too, so you keep the same angle instead of looking straight down
+    const hd = Math.hypot(want.x - target.x, want.z - target.z);
+    if (cam.pitch > 0) want.y = Math.min(want.y, target.y + Math.tan(cam.pitch) * Math.max(hd, 1.2));
     want.y = Math.max(0.4, Math.min(H - 0.25, want.y));
     if (dt === 0) camera.position.copy(want); else camera.position.lerp(want, Math.min(1, dt * 10));
     camera.lookAt(target);

@@ -804,3 +804,66 @@ export async function showPassport(app) {
     $$('[data-go]', root).forEach((x) => x.onclick = () => app.goTo(x.dataset.go));
   });
 }
+
+// ---------- Controls and settings (? key, or the Help button) ----------
+const CONTROLS = {
+  walk: { name: 'Walking', keys: [['W A S D or arrows', 'Walk. Forward is away from the camera.'], ['Shift', 'Run'], ['Click the ground', 'Walk there on your own'], ['E or Enter', 'Go through the door, or use what is in front of you'], ['Drag', 'Look around'], ['Wheel', 'Zoom the camera'], ['Q or R', 'Turn the camera']],
+    touch: [['Left joystick', 'Walk'], ['Drag on the right', 'Look around'], ['Tap a building', 'See the HQ card'], ['Enter button', 'Go through the door you are next to']] },
+  bike: { name: 'Scooter', keys: [['W or Up', 'Throttle'], ['S or Down', 'Brake, then reverse'], ['A D or Left Right', 'Steer. Let go and it straightens up.'], ['Space', 'Hard brake']],
+    touch: [['Joystick up or down', 'Throttle, or brake and reverse'], ['Joystick left or right', 'Steer'], ['Brake button', 'Hard brake']] },
+  car: { name: 'Car', keys: [['W or Up', 'Throttle'], ['S or Down', 'Brake, then reverse (R on the dial)'], ['A D or Left Right', 'Steer. Let go and it straightens up.'], ['Space', 'Hard brake']],
+    touch: [['Joystick up or down', 'Throttle, or brake and reverse'], ['Joystick left or right', 'Steer'], ['Brake button', 'Hard brake']] },
+  jet: { name: 'Jet', keys: [['W or S', 'Faster or slower'], ['A or D', 'Turn'], ['Space', 'Climb'], ['Shift or C', 'Dive'], ['Sky tour button', 'Let the autopilot fly you over the best HQs']],
+    touch: [['Joystick left or right', 'Turn'], ['Joystick up or down', 'Dive or climb'], ['Sky tour button', 'Autopilot']] },
+};
+export function showControls(app, mode = 'walk', touch = false) {
+  const order = [mode, ...['walk', 'bike', 'car', 'jet'].filter((m) => m !== mode)];
+  const s = app.settings;
+  const block = (m) => {
+    const c = CONTROLS[m]; const rows = touch ? c.touch : c.keys;
+    return `<section class="ctl${m === mode ? ' now' : ''}"><h4>${c.name}${m === mode ? ' <span class="nowTag">you now</span>' : ''}</h4>
+      <dl>${rows.map(([k, d]) => `<dt>${k.split(' or ').map((x) => `<kbd>${h(x)}</kbd>`).join(' or ')}</dt><dd>${h(d)}</dd>`).join('')}</dl></section>`;
+  };
+  openPanel('Controls and settings', `
+    <div class="ctlGrid">${order.map(block).join('')}</div>
+    <section class="ctl"><h4>Anywhere in the city</h4><dl>
+      ${(touch ? [['Map button', 'The full city map. Tap a place to go there.'], ['Mode buttons', 'Walk, Scooter, Car or Jet']]
+        : [['M', 'The full city map. Click a place to go there.'], ['1 2 3 4, or V', 'Walk, Scooter, Car, Jet'], ['N', 'Day or night'], ['/', 'Find a startup'], ['Esc', 'Close a panel, or leave a building'], ['? or H', 'This help']])
+        .map(([k, d]) => `<dt>${k.split(', or ').map((x) => `<kbd>${h(x)}</kbd>`).join(' or ')}</dt><dd>${h(d)}</dd>`).join('')}
+    </dl></section>
+    <section class="ctl"><h4>Settings</h4>
+      <label class="check"><input type="checkbox" id="setAssist" ${s.assist() ? 'checked' : ''}> Street assist: when you let go of the steering, the car lines itself up with the street</label>
+      <label class="check"><input type="checkbox" id="setSound" ${s.sound() ? 'checked' : ''}> Engine sound</label>
+      <label class="check"><input type="checkbox" id="setHd" ${s.hd() ? 'checked' : ''}> HD graphics (turn off on a slow device)</label>
+      <label class="check"><input type="checkbox" id="setNight" ${s.night() ? 'checked' : ''}> Night</label>
+    </section>`, (root) => {
+    $('#setAssist', root).onchange = (e) => s.setAssist(e.target.checked);
+    $('#setSound', root).onchange = (e) => s.setSound(e.target.checked);
+    $('#setHd', root).onchange = (e) => s.setHd(e.target.checked);
+    $('#setNight', root).onchange = (e) => s.setNight(e.target.checked);
+  });
+}
+
+// ---------- Photo mode ----------
+export function showPhoto(app, canvas, link, place) {
+  const url = canvas.toDataURL('image/jpeg', 0.92);
+  const file = `business-city-${place.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.jpg`;
+  openPanel('Your photo', `
+    <img class="photoPrev" src="${url}" alt="Photo of ${h(place)}">
+    <p class="muted">${h(place)}. Save it or share it. The link takes a friend to this exact spot.</p>
+    <div class="row">
+      <a class="btn primary" id="phSave" href="${url}" download="${h(file)}">Save photo</a>
+      <button class="btn" id="phShare" hidden>Share</button>
+      <button class="btn" id="phLink">Copy link to this spot</button>
+    </div>`, (root) => {
+    $('#phLink', root).onclick = async () => toast((await copy(link)) ? 'Link copied. Anyone who opens it lands right here.' : 'Copy this link: ' + link, '', 6000);
+    const sb = $('#phShare', root);
+    canvas.toBlob((blob) => {
+      if (!blob || !navigator.canShare) return;
+      const f = new File([blob], file, { type: 'image/jpeg' });
+      if (!navigator.canShare({ files: [f] })) return;
+      sb.hidden = false;
+      sb.onclick = () => navigator.share({ files: [f], title: 'Business City', text: `${place}, in Business City`, url: link }).catch(() => {});
+    }, 'image/jpeg', 0.92);
+  });
+}

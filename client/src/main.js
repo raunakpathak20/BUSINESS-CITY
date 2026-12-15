@@ -15,6 +15,7 @@ import { setGlowLevel } from './world/geo.js';
 import { buildInterior } from './world/interior.js';
 import { anchorSummary } from './world/anchors.js';
 import { createCityMap } from './ui/map.js';
+import { createEngineSound } from './world/audio.js';
 import { burst, updateFx } from './world/fx.js';
 import { createLocalApi } from './api/local.js';
 import { createRemoteApi } from './api/remote.js';
@@ -48,9 +49,11 @@ try { quality = localStorage.getItem('bc.quality') || (matchMedia('(pointer: coa
 const env = createEnv(renderer, scene, camera, { quality });
 const screens = createScreenNetwork(env.state);
 const world = buildCity(scene, screens);
+const engine = createEngineSound();
 const traffic = createTraffic(scene, matchMedia('(pointer: coarse)').matches ? 60 : 110);
 const crowd = createPeople(scene, matchMedia('(pointer: coarse)').matches ? 200 : 380);
 const rides = createPlayerVehicles(scene);
+try { rides.state.assist = localStorage.getItem('bc.assist') !== '0'; } catch {}
 const skyLife = createSkyLife(scene, screens);
 const jetMesh = jetModel('#2f6bff'); jetMesh.visible = false; scene.add(jetMesh);
 const jet = createJetPhysics();
@@ -113,6 +116,12 @@ const app = {
     teleport(p.x, p.z + p.facing * (CITY.PLOT / 2 + 3), p.facing > 0 ? 0 : Math.PI);
     if (open) P.showPlot(app, pid);
   },
+  settings: {
+    sound: () => engine.on, setSound(on) { if (on !== engine.on) engine.toggle(); if (on && mode() !== 'walk') engine.wake(); renderDriveHud(); },
+    assist: () => rides.state.assist, setAssist(on) { rides.state.assist = on; try { localStorage.setItem('bc.assist', on ? '1' : '0'); } catch {} },
+    hd: () => env.quality === 'high', setHd(on) { env.setQuality(on ? 'high' : 'low'); resize(); try { localStorage.setItem('bc.quality', on ? 'high' : 'low'); } catch {} renderDriveHud(); },
+    night: () => nightView, setNight(on) { if (on !== nightView) toggleTime(); },
+  },
   goAnchor(id, enter) { closePanel(); teleportToBuilding('anchor:' + id, false); if (enter) enterBuilding('anchor:' + id); },
   metro(d) {
     if (d === 'P') { teleport(0, 44, 0); return; }
@@ -132,6 +141,7 @@ const app = {
     app.refreshMe();
   },
   setAvatar(c) { setAvatarColors(player, c); },
+  photo: () => takePhoto(),
   initialsLogo(name, color) {
     const k = name + color;
     if (logoCache.has(k)) return logoCache.get(k);
@@ -220,6 +230,7 @@ const MODE_LABEL = { walk: 'Walking', bike: 'Scooter', car: 'Car', jet: 'Jet' };
 function setMode(m, quiet) {
   const cur = mode();
   if (m === cur) return;
+  if (m !== 'walk') engine.wake();
   if (cur === 'jet') { // land: the jet flies itself back to the hangar, you step down where you are
     tour = null; rings.cancel();
     jetMesh.visible = false;
@@ -347,6 +358,7 @@ function updatePlayer(dt) {
     else if (isTouch && joy.id !== null) input = { throttle: 0, turn: -joy.x, climb: -joy.y };
     else input = { throttle: -mz, turn: -mx, climb: (keys.has('Space') ? 1 : 0) - (keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyC') ? 1 : 0) };
     const v = jet.step(dt, pos, input, roofAt, groundY, LIMIT + 120);
+    engine.update('jet', v, input.throttle || 0.4);
     jetMesh.position.copy(pos); jet.pose(jetMesh, clock.elapsedTime);
     player.rotation.y = jet.st.h;
     speedNow = v;
@@ -359,7 +371,9 @@ function updatePlayer(dt) {
   }
   if (m !== 'walk') {
     const pos = player.position;
-    const v = rides.drive(dt, pos, { throttle: Math.max(-1, Math.min(1, -mz)), steer: Math.max(-1, Math.min(1, -mx)), brake: keys.has('Space') }, blocked);
+    const thr = Math.max(-1, Math.min(1, -mz));
+    const v = rides.drive(dt, pos, { throttle: thr, steer: Math.max(-1, Math.min(1, -mx)), brake: keys.has('Space') || touchBrake }, blocked);
+    engine.update(m, v, thr);
     // nudge away from AI vehicles you run into
     for (const c of traffic.cars) {
       const dx = pos.x - c.x, dz = pos.z - c.z, d = Math.hypot(dx, dz), min = (c.len || 4) / 2 + rides.cfg(m).r * 0.8;
@@ -379,6 +393,7 @@ function updatePlayer(dt) {
     return;
   }
   player.rotation.z = 0;
+  engine.update('walk', 0, 0);
   let dir = null;
   let ix = mx, iz = mz;
   if (ix || iz) {
@@ -411,11 +426,19 @@ function updatePlayer(dt) {
 }
 
 let shotCam = null; // debug: a fixed camera for screenshots (window.__bc.shotCam)
+let camSpeed = 0;     // 0..1, smoothed speed for the chase camera
+let touchBrake = false;
 function updateCamera(dt) {
   if (shotCam) { camera.position.set(...shotCam.p); camera.lookAt(...shotCam.t); return; }
   const t = player.position;
   const lookH = mode() === 'car' ? 1.6 : mode() === 'jet' ? 2.5 : 1.5;
-  const off = new THREE.Vector3(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch)).multiplyScalar(cam.dist);
+  // at speed the chase camera pulls back a little and the view widens, so you see what is coming
+  const riding = mode() === 'car' || mode() === 'bike';
+  const fast = riding ? Math.min(1, Math.abs(speedNow) / 30) : 0;
+  camSpeed += (fast - camSpeed) * Math.min(1, dt * 2);
+  const fov = 55 + camSpeed * 10;
+  if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  const off = new THREE.Vector3(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch)).multiplyScalar(cam.dist + camSpeed * 4);
   const want = new THREE.Vector3(t.x + off.x, Math.max(t.y + 0.8, t.y + lookH + off.y), t.z + off.z);
   // Keep the camera out of buildings: walk from the player toward the camera and stop before a wall.
   const from = new THREE.Vector3(t.x, t.y + lookH, t.z);
@@ -501,7 +524,7 @@ async function enterBuilding(bid) {
   closePanel();
   interior = { b, floor: 1, view: buildInterior(b, 1, interiorOpts()) };
   resize();
-  $('#interiorHud').hidden = false; $('#prompt').hidden = true; $('#minimap').hidden = true; $('#questMini').hidden = true; $('#joy').hidden = !isTouch; $('#drive').hidden = true;
+  $('#interiorHud').hidden = false; $('#prompt').hidden = true; $('#minimap').hidden = true; $('#mapBtn').hidden = true; $('#questMini').hidden = true; $('#joy').hidden = !isTouch; $('#drive').hidden = true;
   nearest = null;
   renderInteriorHud();
   if (anchor) {
@@ -536,7 +559,7 @@ function exitInterior() {
   if (!interior) return;
   const bid = interior.b.id;
   interior.view.dispose(); interior = null;
-  $('#interiorHud').hidden = true; $('#minimap').hidden = false; $('#questMini').hidden = false; $('#joy').hidden = !isTouch; $('#drive').hidden = false; $('#prompt').hidden = true; nearest = null;
+  $('#interiorHud').hidden = true; $('#minimap').hidden = false; $('#mapBtn').hidden = false; $('#questMini').hidden = false; $('#joy').hidden = !isTouch; $('#drive').hidden = false; $('#prompt').hidden = true; nearest = null;
   closePanel();
   const d = doorOf(bid); if (d) teleport(d.x, d.z, d.yaw);
   history.replaceState(null, '', location.pathname + location.search);
@@ -555,12 +578,14 @@ function renderInteriorHud() {
     <div class="iact">
       ${b.isOwner ? '<button class="btn primary" id="iEdit">Edit HQ</button>' : ''}
       <button class="btn" id="iShare">Share</button>
+      <button class="btn" id="iPhoto" title="Take a photo (P)">Photo</button>
       <button class="btn" id="iExit">Exit to street</button>
     </div>
     <p class="ihint">${isTouch ? 'Joystick to walk, drag to look. Tap products, screens and kiosks.' : 'WASD to walk, drag to look, E to use what is in front of you. Click products to view and buy.'}</p>`;
   $$('[data-floor]').forEach((x) => x.onclick = () => setFloor(+x.dataset.floor));
   $('#iExit').onclick = exitInterior;
   $('#iShare').onclick = () => P.shareModal(app, b);
+  $('#iPhoto').onclick = takePhoto;
   $('#iEdit')?.addEventListener('click', () => P.showEditor(app, b.id));
 }
 function interiorPick(pick) {
@@ -678,6 +703,7 @@ addEventListener('keydown', (e) => {
   }
   if (e.target.closest('input,textarea,select,[contenteditable]')) return;
   if (e.code === 'Escape') { if (!$('#modal').hidden) return; if (panelOpen()) closePanel(); else if (interior) exitInterior(); return; }
+  if (e.code === 'KeyP') { takePhoto(); return; }
   if (interior) {
     if ((e.code === 'KeyE' || e.code === 'Enter') && interior.view.nearest) { e.preventDefault(); interiorPick(interior.view.nearest.pick); return; }
     if (/^(Key[WASD]|Arrow|Shift)/.test(e.code)) { keys.add(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); }
@@ -694,6 +720,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Digit3') setMode('car');
   if (e.code === 'Digit4') setMode('jet');
   if (e.code === 'KeyN') toggleTime();
+  if (e.key === '?' || e.code === 'KeyH') P.showControls(app, mode(), isTouch);
   if (/^(Key[WASDC]|Arrow|Shift|Space)/.test(e.code)) { keys.add(e.code); if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); }
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -724,14 +751,29 @@ function renderDriveHud() {
     <div class="modes" role="group" aria-label="How to move">
       ${[['walk', 'Walk', '1'], ['bike', 'Scooter', '2'], ['car', 'Car', '3'], ['jet', 'Jet', '4']].map(([k, l, n]) => `<button class="${m === k ? 'on' : ''}" data-mode="${k}" title="${l} (${n} or V)">${l}</button>`).join('')}
     </div>
-    <div class="speedo" ${m === 'walk' ? 'hidden' : ''}><b id="kmh">0</b><span>km/h</span>${m === 'jet' ? '<b id="alt" class="alt">0</b><span>m up</span>' : ''}</div>
+    <div class="speedo" ${m === 'walk' ? 'hidden' : ''}><b id="gear" class="gear">${m === 'jet' ? '' : 'D'}</b><b id="kmh">0</b><span>km/h</span>${m === 'jet' ? '<b id="alt" class="alt">0</b><span>m up</span>' : ''}</div>
     <div class="tools">
       <button data-t="tour" title="A guided flight over the best HQs" class="${tour ? 'on' : ''}">${tour ? 'Stop tour' : 'Sky tour'}</button>
       <button data-t="time" title="Day / night (N)">${nightView ? 'Day' : 'Night'}</button>
       <button data-t="gfx" title="Graphics quality">${env.quality === 'high' ? 'HD' : 'Fast'}</button>
+      <button data-t="sound" title="Engine sound" aria-pressed="${engine.on}">${engine.on ? 'Sound on' : 'Sound off'}</button>
+      <button data-t="photo" title="Take a photo (P)">Photo</button>
+      <button data-t="help" title="Controls (?)">? Help</button>
     </div>`;
   $$('[data-mode]', el).forEach((b) => b.onclick = () => setMode(b.dataset.mode));
   el.querySelector('[data-t="time"]').onclick = toggleTime;
+  el.querySelector('[data-t="sound"]').onclick = () => { engine.toggle(); if (mode() !== 'walk') engine.wake(); renderDriveHud(); };
+  el.querySelector('[data-t="help"]').onclick = () => P.showControls(app, mode(), isTouch);
+  el.querySelector('[data-t="photo"]').onclick = takePhoto;
+  // a brake button for phones; it lives outside #drive, whose backdrop blur would trap a fixed element
+  let bb = $('#brakeBtn');
+  if (!bb && isTouch) {
+    bb = document.createElement('button'); bb.id = 'brakeBtn'; bb.className = 'brakeBtn'; bb.textContent = 'Brake'; bb.setAttribute('aria-label', 'Brake');
+    bb.onpointerdown = (e) => { e.preventDefault(); touchBrake = true; };
+    bb.onpointerup = bb.onpointerleave = bb.onpointercancel = () => { touchBrake = false; };
+    document.body.appendChild(bb);
+  }
+  if (bb) { bb.hidden = !(m === 'car' || m === 'bike'); if (bb.hidden) touchBrake = false; }
   el.querySelector('[data-t="tour"]').onclick = () => (tour ? (tour = null, renderDriveHud()) : startTour());
   el.querySelector('[data-t="gfx"]').onclick = () => {
     const q = env.quality === 'high' ? 'low' : 'high'; env.setQuality(q); resize();
@@ -857,7 +899,7 @@ function resize() {
 addEventListener('resize', resize);
 
 const clock = new THREE.Clock();
-let mmTimer = 0, nearTimer = 0, scrTimer = 0, hudTimer = 0;
+let mmTimer = 0, nearTimer = 0, hudTimer = 0;
 const obstacles = [{ x: 0, z: 0, r: 1 }];
 const tmp = new THREE.Vector3();
 function frame() {
@@ -883,6 +925,7 @@ function frame() {
     screens.update(t); // each channel redraws only while it moves, at most 30 times a second
     if ((hudTimer += dt) > 0.15 && mode() !== 'walk') {
       hudTimer = 0; const k = $('#kmh'); if (k) k.textContent = Math.round(Math.abs(mode() === 'jet' ? speedNow : rides.state.v) * 3.6);
+      const gr = $('#gear'); if (gr && mode() !== 'jet') gr.textContent = rides.state.v < -0.3 ? 'R' : Math.abs(rides.state.v) < 0.3 ? 'N' : 'D';
       const a = $('#alt'); if (a) a.textContent = Math.round(player.position.y);
       if (rings.race.on) $('#raceHud').innerHTML = `<b>Sky Rings</b> ring ${rings.race.next}/${rings.course.length} · ${(t - rings.race.t0).toFixed(1)} s${rings.race.best ? ` · best ${(rings.race.best / 1000).toFixed(1)} s` : ''}`;
     }
@@ -904,7 +947,7 @@ function frame() {
       m.userData.ring.scale.set(pulse, pulse, 1);
       // the hologram shows only when you are close to the plot and near the ground
       const hd = Math.hypot(m.position.x - camera.position.x, m.position.z - camera.position.z);
-      m.userData.holo.visible = hd > 16 && hd < 70 && camera.position.y < 40;
+      m.userData.holo.visible = hd > 30 && hd < 75 && camera.position.y < 40; // never from inside the plot
       if (m.userData.holo.visible) m.userData.band.position.y = bandY;
     }
     if ((nearTimer += dt) > 0.12) { nearTimer = 0; updateNearest(); }
@@ -916,8 +959,51 @@ function frame() {
 
 // ---------- Routing (#b-<id> opens an HQ, #ref-<code> carries an invite) ----------
 let arrived = false;
+// ---------- Photo mode and "meet me here" links ----------
+// A picture of what you see, with a caption strip, to save or share; and a link that drops a friend on this exact spot.
+function spotUrl() {
+  const p = player.position;
+  return location.href.split('#')[0] + `#at-${Math.round(p.x)}_${Math.round(p.z)}_${Math.round(((cam.yaw * 180) / Math.PI) % 360)}`;
+}
+function placeName() {
+  if (interior) return `Inside ${interior.b.name}${interior.floor > 1 ? ', floor ' + interior.floor : ''}`;
+  return areaAt(player.position.x, player.position.z).name;
+}
+function snapPhoto() {
+  if (interior) renderer.render(interior.view.scene, interior.view.camera); else env.render();
+  const src = renderer.domElement, w = src.width, h0 = src.height;
+  const bar = Math.round(h0 * 0.09);
+  const c = document.createElement('canvas'); c.width = w; c.height = h0 + bar;
+  const g = c.getContext('2d');
+  g.drawImage(src, 0, 0);
+  g.fillStyle = '#0f1115'; g.fillRect(0, h0, w, bar);
+  g.fillStyle = '#b9f5d0'; g.fillRect(0, h0, w, Math.max(2, bar * 0.05));
+  g.textBaseline = 'middle'; g.fillStyle = '#fff';
+  g.font = `800 ${Math.round(bar * 0.38)}px "Space Grotesk", Inter, sans-serif`;
+  g.fillText('Business City', bar * 0.4, h0 + bar / 2);
+  const bw = g.measureText('Business City').width;
+  g.fillStyle = 'rgba(255,255,255,0.75)'; g.font = `500 ${Math.round(bar * 0.3)}px Inter, sans-serif`;
+  g.fillText(placeName(), bar * 0.4 + bw + bar * 0.5, h0 + bar / 2);
+  g.textAlign = 'right';
+  g.fillText(new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }), w - bar * 0.4, h0 + bar / 2);
+  return c;
+}
+function takePhoto() {
+  const c = snapPhoto();
+  P.showPhoto(app, c, interior ? app.shareUrl(interior.b.id) : spotUrl(), placeName());
+}
+
 function route() {
   const hsh = location.hash.slice(1);
+  if (hsh.startsWith('at-')) {
+    const [x, z, yaw] = hsh.slice(3).split('_').map(Number);
+    if (Number.isFinite(x) && Number.isFinite(z) && Math.abs(x) <= LIMIT && Math.abs(z) <= LIMIT) {
+      $('#intro').hidden = true; if (interior) exitInterior();
+      teleport(x, z, Number.isFinite(yaw) ? (yaw * Math.PI) / 180 : undefined);
+      toast(`A friend sent you here: ${areaAt(x, z).name}.`, '', 4500);
+    }
+    return;
+  }
   if (hsh.startsWith('ref-')) { app.refFromUrl = hsh.slice(4); return; }
   if (hsh.startsWith('b-anchor:')) {
     const bid = hsh.slice(2);

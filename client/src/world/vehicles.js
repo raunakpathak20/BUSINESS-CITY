@@ -29,8 +29,8 @@ const SPECS = {
 };
 const cache = new Map();
 
-export function vehicleModel(type, color) {
-  const key = type + color;
+export function vehicleModel(type, color, noWheels = false) {
+  const key = type + color + (noWheels ? ':nw' : '');
   if (cache.has(key)) return cache.get(key).clone();
   const k = new Kit();
   let len = 4.6, width = 1.8;
@@ -44,7 +44,7 @@ export function vehicleModel(type, color) {
     const gc = S.glass.reduce((t, [x]) => t + x, 0) / S.glass.length;
     const gl = S.glass.map(([x, y]) => [gc + (x - gc) * 1.04, y]);
     k.add(extrude(gl, S.w + 0.04, 0.02), '#1c2630', 'glass');
-    wheels(k, S.wx, S.r, 0.26, S.w / 2 - 0.12);
+    if (!noWheels) wheels(k, S.wx, S.r, 0.26, S.w / 2 - 0.12);
     k.box(0.06, 0.14, S.w - 0.5, '#fff6d8', { x: len / 2 + 0.01, y: 0.72 }, 'glow');           // headlights
     k.box(0.06, 0.14, S.w - 0.4, '#d81e1e', { x: -len / 2 - 0.01, y: 0.8 }, 'glow');           // tail lights
     k.box(0.08, 0.22, S.w - 0.1, '#2a2c30', { x: len / 2 + 0.02, y: 0.45 });                    // bumper
@@ -244,19 +244,40 @@ export function createTraffic(scene, count = 60) {
 }
 
 // ---------- The player's own vehicles ----------
+// steerRate: how fast the wheel turns toward your input; centre: how fast it returns.
 const CFG = {
-  car: { accel: 9, brake: 20, rev: 7, max: 34, steer: 0.55, wheelbase: 2.7, r: 2.0, drag: 2.2 },
-  bike: { accel: 8, brake: 18, rev: 3, max: 25, steer: 0.75, wheelbase: 1.3, r: 0.9, drag: 2.0 },
+  car: { accel: 9, brake: 20, rev: 7, max: 34, steer: 0.55, wheelbase: 2.7, r: 2.0, drag: 2.2, steerRate: 3.2, centre: 5.5 },
+  bike: { accel: 8, brake: 18, rev: 3, max: 25, steer: 0.75, wheelbase: 1.3, r: 0.9, drag: 2.0, steerRate: 4.5, centre: 6.5 },
 };
+
+// Separate wheels for the player's car, so they turn with the steering and spin with the speed.
+function addLiveWheels(car) {
+  const tyre = new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: 0.9 });
+  const rim = new THREE.MeshStandardMaterial({ color: 0xc9ced3, roughness: 0.3, metalness: 0.9 });
+  const tg = new THREE.CylinderGeometry(0.415, 0.415, 0.3, 18).rotateZ(Math.PI / 2);
+  const rg = new THREE.CylinderGeometry(0.25, 0.25, 0.32, 12).rotateZ(Math.PI / 2);
+  const sg = new THREE.BoxGeometry(0.33, 0.05, 0.42);
+  const list = [];
+  for (const [x, z, front] of [[0.83, 1.5, true], [-0.83, 1.5, true], [0.83, -1.5, false], [-0.83, -1.5, false]]) {
+    const steer = new THREE.Group(); steer.position.set(x, 0.4, z);
+    const spin = new THREE.Group(); steer.add(spin);
+    spin.add(new THREE.Mesh(tg, tyre), new THREE.Mesh(rg, rim));
+    for (let k = 0; k < 3; k++) { const sp = new THREE.Mesh(sg, rim); sp.rotation.x = (k * Math.PI) / 3; spin.add(sp); }
+    car.add(steer); list.push({ steer, spin, front });
+  }
+  car.userData.wheels = list;
+}
 export function createPlayerVehicles(scene, colors = {}) {
-  const car = vehicleModel('suv', colors.car || '#b3202a');
+  const car = vehicleModel('suv', colors.car || '#b3202a', true); // its wheels are added live below
   const bike = vehicleModel('scooter', colors.bike || '#2f6bff');
   car.visible = bike.visible = false; scene.add(car, bike);
   fitLights(car, 'suv'); fitLights(bike, 'scooter');
+  addLiveWheels(car);
+  car.rotation.order = 'YXZ'; bike.rotation.order = 'YXZ';
   // headlight beams for the player's car at night
   const spot = new THREE.SpotLight(0xfff1d0, 0, 70, 0.5, 0.6, 1.2);
   spot.position.set(0, 1, 2.2); car.add(spot); car.add(spot.target); spot.target.position.set(0, 0, 18);
-  const state = { mode: 'walk', v: 0, h: 0, lean: 0, parked: { car: null, bike: null } };
+  const state = { mode: 'walk', v: 0, h: 0, lean: 0, steer: 0, pitch: 0, roll: 0, spin: 0, assist: true, parked: { car: null, bike: null } };
   const meshes = { car, bike };
   return {
     state, meshes, spot,
@@ -264,15 +285,29 @@ export function createPlayerVehicles(scene, colors = {}) {
     // physics step. input: {throttle, steer, brake}. blocked(x, z, r) -> bool
     drive(dt, pos, input, blocked) {
       const C = CFG[state.mode]; if (!C) return 0;
-      const { throttle, steer, brake } = input;
+      const { throttle, brake } = input;
+      // The wheel turns toward your input and returns to centre on its own, so a tap of A or D
+      // makes a smooth lane change instead of a jerk.
+      const want = Math.max(-1, Math.min(1, input.steer));
+      state.steer += (want - state.steer) * Math.min(1, dt * (Math.abs(want) > 0.05 ? C.steerRate : C.centre));
+      const steer = state.steer;
       let v = state.v;
+      const v0 = v;
       if (throttle > 0) v += (v < -0.5 ? C.brake : C.accel * (1 - Math.max(0, v) / C.max)) * throttle * dt;
       else if (throttle < 0) v += (v > 0.5 ? -C.brake : -C.rev * (1 - Math.max(0, -v) / C.max)) * -throttle * dt;
       else v -= Math.sign(v) * Math.min(Math.abs(v), (C.drag + 0.004 * v * v) * dt);
       if (brake) v -= Math.sign(v) * Math.min(Math.abs(v), C.brake * 1.3 * dt);
       v = Math.max(-C.max * 0.35, Math.min(C.max, v));
       const steerAngle = steer * C.steer / (1 + Math.abs(v) / 22);
-      state.h += (v / C.wheelbase) * Math.tan(steerAngle) * dt;
+      const yawRate = (v / C.wheelbase) * Math.tan(steerAngle);
+      state.h += yawRate * dt;
+      // Street assist: the city is a grid, so when you are not steering and are nearly lined up
+      // with a street, the car straightens itself out along it.
+      if (state.assist && Math.abs(want) < 0.05 && Math.abs(v) > 3) {
+        const q = Math.round(state.h / (Math.PI / 2)) * (Math.PI / 2);
+        const d = q - state.h;
+        if (Math.abs(d) < 0.2) state.h += d * Math.min(1, dt * 1.8);
+      }
       const fx = Math.sin(state.h), fz = Math.cos(state.h);
       const nx = pos.x + fx * v * dt, nz = pos.z + fz * v * dt;
       if (!blocked(nx, nz, C.r)) { pos.x = nx; pos.z = nz; }
@@ -281,14 +316,26 @@ export function createPlayerVehicles(scene, colors = {}) {
       else v = -v * 0.25; // bump
       state.braking = !!brake || (throttle < 0 && v > 0.3) || (throttle > 0 && v < -0.3) || v < -0.1;
       state.v = v;
+      // body pitch under acceleration and braking, and roll in corners (the car only)
+      const acc = (v - v0) / Math.max(dt, 1e-3);
+      const wantPitch = state.mode === 'car' ? Math.max(-0.05, Math.min(0.05, -acc * 0.0035)) : 0;
+      const wantRoll = state.mode === 'car' ? Math.max(-0.06, Math.min(0.06, v * yawRate * 0.0035)) : 0;
+      state.pitch += (wantPitch - state.pitch) * Math.min(1, dt * 5);
+      state.roll += (wantRoll - state.roll) * Math.min(1, dt * 5);
+      state.spin += (v / 0.41) * dt;
       state.lean += ((state.mode === 'bike' ? -steer * Math.min(1, Math.abs(v) / 12) * 0.35 : 0) - state.lean) * Math.min(1, dt * 6);
       return v;
     },
     place(mode, x, y, z, h) {
       const m = meshes[mode]; if (!m) return;
-      m.visible = true; m.position.set(x, y, z); m.rotation.set(0, h, 0);
-      const L = m.userData.lights; if (L) L.brake.visible = state.mode === mode && !!state.braking;
-      if (mode === 'bike') m.rotation.z = state.lean;
+      m.visible = true; m.position.set(x, y, z);
+      const live = state.mode === mode;
+      m.rotation.set(live ? state.pitch : 0, h, live ? (mode === 'bike' ? state.lean : state.roll) : 0);
+      const L = m.userData.lights; if (L) L.brake.visible = live && !!state.braking;
+      for (const w of m.userData.wheels || []) {
+        if (w.front) w.steer.rotation.y = live ? state.steer * CFG.car.steer : 0;
+        w.spin.rotation.x = state.spin;
+      }
     },
   };
 }

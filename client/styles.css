@@ -314,3 +314,28 @@ label.check input{width:20px;height:20px}
 .mpAct{display:flex;gap:6px;flex-wrap:wrap}.mpAct .btn{min-height:38px;padding:6px 12px}
 @media (max-width:760px){.mapBody{grid-template-columns:1fr}.mapSide{display:none}#mapSearch{min-width:0;flex:1}#mapBtn{top:236px}}
 @media (max-width:760px){#minimap{width:120px;height:120px;top:118px}#mapBtn{top:244px;right:10px}}
+
+/* controls and settings panel */
+.ctlGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.ctl { border: 1px solid var(--line, #e3e3e3); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+.ctl.now { border-color: #111; box-shadow: 0 0 0 1px #111 inset; }
+.ctl h4 { margin: 0 0 6px; font-size: 14px; display: flex; gap: 8px; align-items: center; }
+.ctl .nowTag { font-size: 11px; font-weight: 600; background: #111; color: #fff; border-radius: 99px; padding: 1px 8px; }
+.ctl dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; margin: 0; font-size: 13px; }
+.ctl dt { white-space: nowrap; }
+.ctl dd { margin: 0; color: #444; }
+.ctl kbd { display: inline-block; min-width: 1.4em; padding: 1px 6px; border: 1px solid #cfcfcf; border-bottom-width: 2px; border-radius: 6px; background: #fafafa; font: 600 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; color: #111; }
+.ctl label.check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; font-size: 13px; }
+/* drive HUD extras */
+#drive .speedo .gear { font-size: 13px; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,.14); margin-right: 6px; }
+.brakeBtn { position: fixed; right: 18px; bottom: 120px; width: 78px; height: 78px; border-radius: 50%; border: 2px solid rgba(255,255,255,.7); background: rgba(200,30,40,.72); color: #fff; font: 700 14px/1 system-ui, sans-serif; touch-action: none; z-index: 30; }
+.brakeBtn:active { background: rgba(230,40,50,.95); }
+#drive .speedo .gear:empty { display: none; }
+.photoPrev { width: 100%; border-radius: 12px; display: block; margin-bottom: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+body:has(#drive[hidden]) .brakeBtn { display: none; }
+@media (max-width: 760px) {
+  #drive .modes, #drive .tools { display: grid; grid-template-columns: 1fr 1fr; }
+  #drive { top: 288px; } /* below the Map button */
+  #drive .speedo { min-width: 0; }
+  .brakeBtn { bottom: 210px; right: 14px; width: 70px; height: 70px; }
+}

@@ -43,7 +43,7 @@ export function wordmarkCanvas(def, w = 1024, h = 192, dark = true) {
 }
 
 // The services directory by the door: what is inside, floor by floor.
-function directoryTexture(def, near) {
+export function directoryTexture(def, near) {
   const W = 512, H = 768, c = cv(W, H), g = c.getContext('2d');
   g.fillStyle = '#0f1216'; g.fillRect(0, 0, W, H);
   g.drawImage(wordmarkCanvas(def, 512, 96), 0, 18);

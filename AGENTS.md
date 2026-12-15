@@ -1,0 +1,114 @@
+# Working on Business City (guide for AI agents and new developers)
+
+Business City is an open-world 3D city in the browser, built with Three.js. Startups claim a free plot, build and customise an HQ, and show their products inside it. Visitors walk, ride a scooter, drive a car or fly a jet around a New York style grid. Read this file before you change anything.
+
+## Commands
+
+```bash
+npm install
+npm test             # rules-engine tests (node --test). Must stay green.
+npm run build        # esbuild: public/ (live app) + dist/demo.html (single-file offline demo)
+SEED_DEMO=1 npm start  # http://localhost:8080, fictional sample startups, mock payments
+```
+
+`dist/demo.html` runs the whole city with no server. It keeps its data in `localStorage` (key `bc.db.v4`). The build output (`public/`, `dist/`) is git-ignored, so always rebuild before you test.
+
+## How it fits together
+
+```
+shared/   rules and data used by BOTH the browser demo and the server
+client/   the 3D world and the UI (bundled by scripts/build.mjs)
+server/   Express API, payments, SEO pages, WebSocket presence
+tests/    engine tests
+docs/     research, feature playbook, deploy guide, owner's task list
+```
+
+- **One rules engine.** `shared/engine.js` holds every rule (plots, floors, quests, passport, deals, reviews, marketplace, screens, rooftop signs). `client/src/api/local.js` runs it in the browser. `server/index.js` runs it on the server. `client/src/api/remote.js` calls the server. `local.js` and `remote.js` expose the same interface. Never put a rule in the client only.
+- **Config is the control panel.** `shared/config.js` holds the city layout, districts, prices (`SKUS`), anchors (`ANCHORS`), plots, limits, screens and quests.
+
+## File map
+
+| File | What it does |
+|---|---|
+| `shared/config.js` | Layout constants (`CITY`, `WORLD_HALF`, `PARK`), `blockKind(i, j)`, `generatePlots()` (112 plots, `near` = next to an anchor), `ANCHORS`, `areaAt(x, z)` (the place name for any point), prices, limits |
+| `shared/engine.js` | All rules. `BUILDING_FIELDS` lists what an owner may edit. `cleanScreenMsg` and `cleanRoofSign` clean the screen and billboard inputs |
+| `shared/seed.js` | Fictional demo startups (`demo: true`) |
+| `client/src/main.js` | Boot, game loop (`frame()`), player and vehicle control, camera, interiors, HUD, keyboard, routes (`#b-<id>`, `#b-anchor:<id>`, `#at-x_z_yaw`, `#ref-<code>`), photo mode |
+| `client/src/world/city.js` | Road grid, kerbs, sidewalks, signals, street furniture, metro, plot markers. Calls `manhattan.js` and `anchors.js` |
+| `client/src/world/manhattan.js` | The outer ring of NYC style towers, Founders Park, the river, bridges and the far skyline |
+| `client/src/world/anchors.js` | The four anchor HQ towers and their forecourts. `anchorSummary(id)` turns an anchor into a building object for the interior and panels |
+| `client/src/world/buildings.js` | Startup HQs: 11 styles, ground floors, roofs, LED screens, rooftop billboards (`roofSignTexture`) |
+| `client/src/world/facades.js` | Procedural facade textures. `scatterLights(material, share)` patches the shader so only some windows light up at night |
+| `client/src/world/screens.js` | The LED screen network. Each screen redraws only while a slide moves, at no more than 30 fps, and it never fades to black. Slides: ads, the owner's own content, custom message, city promos |
+| `client/src/world/interior.js` | Walkable interiors. Anchor HQs get a double-height "grand" lobby (`grand` flag) |
+| `client/src/world/vehicles.js` | Vehicle models, AI traffic and the player's car and scooter (`CFG` holds the handling numbers) |
+| `client/src/world/audio.js` | Engine sound (Web Audio). It can be muted, and the choice is kept in `localStorage` `bc.sound` |
+| `client/src/world/jet.js` | Jet physics, Sky Tour, Sky Rings |
+| `client/src/world/env.js`, `sky.js`, `people.js`, `drops.js`, `fx.js`, `avatar.js`, `geo.js`, `textures.js` | Lighting, sky, pedestrians, coin crates, effects, avatars, the `Kit` geometry merger, canvas textures |
+| `client/src/ui/map.js` | The full-screen city map and the minimap |
+| `client/src/ui/panels.js` | Every panel: HQ card, plot, anchor, editor (including the "Screen & billboard" tab), deals, passport, controls and settings (`showControls`), photo (`showPhoto`) |
+| `client/index.html`, `client/styles.css` | Page shell and styles |
+| `server/index.js`, `server/seo.js`, `server/store.js` | API, crawlable pages, JSON store |
+
+## City geometry (you will need this)
+
+- The core is 6 × 6 blocks. Block 80 m, road 20 m, pitch 100 m. The core spans ±300 m around Founders Square (0, 0).
+- `CITY.RING = 2` adds two rings of blocks around the core, so the city spans ±500 m (`WORLD_HALF`). The river runs beyond that.
+- `blockKind(i, j)` returns `plaza`, `anchor`, `plots`, `park`, `fabric` (background towers) or `outside`.
+- Anchors sit on blocks (1,1), (4,1), (1,4) and (4,4). Founders Park covers i 1–4, j −2 to −1.
+- `areaAt(x, z)` names any point. The HUD, the map and photo captions all use it.
+
+## Rendering rules
+
+- Merge static geometry with `Kit` (`geo.js`). Material buckets: `matte`, `metal`, `glass`, `glow`, `double`, `leaf`. Do not add thousands of separate meshes.
+- Facades use world-unit UVs (`facadeBox`) and one shared material per look.
+- Screens must stay readable. Do not add fades to black, scanlines, flicker or progress bars. Canvases are drawn at 2×.
+- Phones start in "Fast" quality. Check every change at both qualities, and keep the per-frame work light.
+
+## Adding an owner-editable field
+
+1. Add it to `BUILDING_FIELDS` in `shared/engine.js` and clean it there (length limits go in `LIMITS` in config).
+2. Expose it in `summary()` / `publicBuilding()` when visitors may see it.
+3. Add the control to the editor in `panels.js` (`showEditor`), with a live preview.
+4. Draw it in `buildings.js` or `interior.js`.
+5. Add a test in `tests/engine.test.js`.
+6. If old saved data would break, bump the storage key in `client/src/api/local.js`.
+
+## Checking your work visually
+
+Headless Chromium with SwiftShader renders the city:
+
+```js
+const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+await page.goto('file://' + process.cwd() + '/dist/demo.html');
+await page.waitForTimeout(6000); await page.click('#introExplore');
+```
+
+Debug hooks on `window.__bc`:
+- `shotCam([x, y, z], [tx, ty, tz])` fixes the camera for a screenshot. Pass `null` to release it.
+- `teleport(x, z)`, `go(buildingId)`, `setMode('walk' | 'bike' | 'car' | 'jet')`, `setTime('day' | 'night')`.
+- `app.goAnchor('nimbus', true)` walks into an anchor HQ.
+- `rides.state` holds speed, heading and steering.
+
+Listen for `pageerror` and console errors. A change is not done while the page throws.
+
+## Rules you must keep
+
+- **No real company names, logos or trademarks.** The anchors (Frontier Labs, Nimbus, Haven AI, Bazaar One) and all seed startups are fictional on purpose. A real company may appear only after it has agreed in writing. Then edit its entry in `ANCHORS` (name, tagline, colours, services); the tower, forecourt, map and lobby pick it up from there.
+- **No dark patterns.** No fake scarcity, fake timers, confirmshaming, loot boxes or paid randomness. Coins cannot be bought or cashed out. See `docs/RESEARCH.md` section C.
+- **Ads must be labelled.** Every screen ad shows that it is an ad.
+- **No secrets in the repo.** Use `.env` (see `.env.example`).
+- Demo data must stay flagged `demo: true`, and `SEED_DEMO` stays off in production.
+
+## Git
+
+- `main` is the working branch. Run `npm test` and `npm run build` before you commit.
+- Write commit messages in plain English: say what changed and why.
+
+## Ideas not built yet
+
+- Real anchor tenants (needs signed agreements; see `docs/YOUR_TASKS.md`).
+- A price premium for plots next to anchors (the `near` flag is ready in `generatePlots`).
+- Interiors for the upper floors of anchor HQs, beyond the generic office floor.
+- Traffic that follows signals at every junction of the outer ring.
+- A light mode for the map, and the map on the server-rendered `/city` page.

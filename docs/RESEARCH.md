@@ -49,7 +49,7 @@ How to read the evidence column: **Strong** = replicated many times / meta-analy
 |---|---|---|---|---|
 | 31 | **Place illusion and plausibility** | In a virtual world, people respond realistically when the world looks like a place and behaves the way they expect. | Good [47] | Human-scale streets, working traffic lights, traffic that keeps left and stops for you, day and night, reflective glass. `city.js`, `vehicles.js`, `env.js` |
 | 32 | **Eyes on the street** | Streets with many people and active shopfronts feel safe and attractive, and people stay longer. | Classic urbanism, widely replicated in practice [49] | Pedestrians on every sidewalk; shop, café and showroom ground floors; outdoor seating. `people.js`, `buildings.js` |
-| 33 | **Soft edges / active frontages** | People linger where ground floors are open and interesting rather than blank walls. | Observational studies [50] | Every HQ has a transparent, lit ground floor; empty plots get branded hoardings instead of blank lots. |
+| 33 | **Soft edges / active frontages** | People linger where ground floors are open and interesting rather than blank walls. | Observational studies [50] | Every HQ has a transparent, lit ground floor. Empty plots are tidy lawns marked AVAILABLE, not blank lots or construction clutter. |
 | 34 | **Ads must be identifiable as ads** | Disguised advertising misleads consumers. | Regulation and self-regulation [43][48] | Every paid slide on the LED network carries an "Ad" label; city promos only state true facts. `screens.js` |
 
 ### Added with the visitor traffic engine (deals, coin drops, passport, jet, SEO pages)
@@ -67,13 +67,23 @@ Founders are the easy side of this market: a free HQ is an easy yes. Visitors ar
 | 41 | **Built-in sharing loops** | Every Hotmail email carried an invitation, so each user advertised the product. | Classic case [57] | The HQ link and website badge credit the HQ that brought each newcomer. Newcomers get a 25-coin welcome gift. The top 3 **Crowd Pullers** each week are featured free for 7 days. |
 | 42 | **Be findable: one useful page per entity** | Search engines index pages, not 3D scenes. Sites like Tripadvisor and Zillow grow by giving every entity its own useful page; structured data helps search engines understand it. | Search engine documentation [58]; the traffic figures in industry case studies are vendor estimates, so we do not rely on them | Every HQ has a server-rendered page (`/b/:id`) with OpenGraph and schema.org data, plus `/city`, `/deals`, `/jobs`, `sitemap.xml` and `robots.txt`. Sample (fictional) HQs are `noindex` and left out of the sitemap. |
 
+### Added with the New York layout, anchor HQs, the map and photo mode
+
+| # | Principle | What it says | Evidence | Where it is used |
+|---|---|---|---|---|
+| 43 | **The anchor-store effect** | In shopping malls, big "anchor" stores bring the footfall that smaller shops live on. Mall owners know this: anchors pay far less rent per square foot (a subsidy of at least 72% of what other tenants pay), and the smaller stores pay a premium to be near them. | Strong, peer-reviewed economics [59][60] | Four large anchor HQs (fictional for now) with their services inside, a forecourt, and plots next door flagged "Next to X HQ" on the street, in the plot card and on the map. Founders who want the footfall can choose those plots. |
+| 44 | **Legibility: people need to know where they are** | People enjoy and return to places they can picture: clear paths, edges, districts, nodes and landmarks. A city that cannot be "read" feels confusing and tiring. | Classic urban design research [61] | A Manhattan grid with named streets, a park and a river as edges, tall anchor towers as landmarks, an area name in the HUD, and a full map with "you are here", scale bar and distances. |
+| 45 | **Clutter reduces what people notice** | Visual clutter makes search slower and less accurate; a calmer scene lets the important things stand out. | Good, vision science [62] | Removed hoardings, cranes and floating holograms; screens no longer blink or fade to black; only the plot you are near shows its hologram. |
+| 46 | **People share things that make them look good** | Content that is useful or gives "social currency" is shared more. | Good [29][30] | Photo mode puts a clean caption strip (city, place, date) on what you see, and "Copy link to this spot" drops a friend on the same spot. Every shared photo is an invitation. |
+
+
 
 
 | Idea | Why careful | What we did |
 |---|---|---|
 | **Choice overload** ("too many options demotivate") | A meta-analysis of 50 experiments found an average effect of about zero, with large variation. [38][39] | We still keep choices small (6 templates, 3 floor packs) for speed, but we do not rely on it. |
 | **Variable rewards** (slot-machine style) | Dopamine responds to unpredictable rewards [40], and that is exactly why loot boxes are criticised. [41] | No random rewards, no gambling, no paid randomness. Coins have **no cash value**. The weekly Pitch Battle is unpredictable only because people vote. |
-| **Scarcity** | Real scarcity raises perceived value [42], but *fake* scarcity is a banned dark pattern in India. | Plot counts and billboard availability are **real** numbers from the database ("108 of 128 plots open"; billboards really sell out at 4). |
+| **Scarcity** | Real scarcity raises perceived value [42], but *fake* scarcity is a banned dark pattern in India. | Plot counts and billboard availability are **real** numbers from the database ("N of 112 plots open" on the map; billboards really sell out at 4). |
 
 ## C. Dark patterns we deliberately did NOT use (and why it protects you)
 
@@ -158,4 +168,9 @@ India's Central Consumer Protection Authority notified the **Guidelines for Prev
 57. Penenberg, A. L. (2009). *Viral Loop: From Facebook to Twitter, How Today's Smartest Businesses Grow Themselves.* Hyperion.
 58. Google Search Central. *Introduction to structured data markup* and *Organization structured data*, https://developers.google.com/search/docs/appearance/structured-data · Sitemaps protocol, https://www.sitemaps.org/protocol.html
 
-*Verified online while writing: 2, 3, 6, 8, 24, 28, 37, 39, 43, 53 (citation details and DOIs). The others are standard references; check page numbers before publishing them in a paper or pitch deck.*
+59. Pashigian, B. P., & Gould, E. D. (1998). Internalizing externalities: The pricing of space in shopping malls. *Journal of Law and Economics, 41*(1), 115–142. https://ideas.repec.org/a/ucp/jlawec/v41y1998i1p115-42.html
+60. Gould, E. D., Pashigian, B. P., & Prendergast, C. J. (2005). Contracts, externalities, and incentives in shopping malls. *Review of Economics and Statistics, 87*(3), 411–422. https://econpapers.repec.org/RePEc:tpr:restat:v:87:y:2005:i:3:p:411-422
+61. Lynch, K. (1960). *The Image of the City.* MIT Press.
+62. Rosenholtz, R., Li, Y., & Nakano, L. (2007). Measuring visual clutter. *Journal of Vision, 7*(2), 17. https://doi.org/10.1167/7.2.17
+
+*Verified online while writing: 2, 3, 6, 8, 24, 28, 37, 39, 43, 53, 59, 60 (citation details and DOIs). The others are standard references; check page numbers before publishing them in a paper or pitch deck.*
