@@ -21,7 +21,7 @@ How to read the evidence column: **Strong** = replicated many times / meta-analy
 | 7 | **Zeigarnik effect / open loops** | Unfinished tasks stay in mind more than finished ones. | Mixed (replications vary) [9] | Visible open checklists (journey, quests) that invite one more step. Used lightly. |
 | 8 | **Loss aversion** | Losses weigh about twice as much as equal gains. | Strong [10] | Daily **streak** (don't lose it) and **use-it-or-lose-it** for idle free plots. Guardrail: one free streak freeze per week, and a 60-day warning before any plot is released. `touch()`, `sweepInactive()` |
 | 9 | **Decoy effect (asymmetric dominance)** | Adding an option that is clearly worse than one target option increases choice of the target. | Good [11] | Floor packs: +1 floor ₹499, **+3 floors ₹999 (Best value)**, +6 floors ₹1,799. The +1 pack makes +3 look like the smart choice. Labels are *true* (₹333 vs ₹499 per floor). `SKUS` |
-| 10 | **Anchoring** | The first number seen shifts judgement of later numbers. | Strong [12] | Prime plot price (₹4,999) is shown beside the free plot; per-floor price shown on every pack. |
+| 10 | **Anchoring** | The first number seen shifts judgement of later numbers. | Strong [12] | Premium plot price (₹4,999) is shown beside the free plot; per-floor price shown on every pack. |
 | 11 | **Left-digit (charm) pricing** | ₹499 is perceived as much cheaper than ₹500 because people read the left digit first. | Good [13] | All prices end in 99. |
 | 12 | **Social proof (real only)** | People follow what others like them do, and popularity signals compound. | Strong [14][15] | Skyline ranking, review stars, "N in the city now" (a real live count), City Ledger of real openings. **Never** fake counts: the demo marks sample data "Sample". |
 | 13 | **Status and costly signalling** | Visible, hard-to-fake signals communicate quality. | Strong (economics) [16] | ✓ Verified (DNS-proven domain), top-3 **crowns** that cannot be bought, building height. |
@@ -83,7 +83,7 @@ Founders are the easy side of this market: a free HQ is an easy yes. Visitors ar
 |---|---|---|
 | **Choice overload** ("too many options demotivate") | A meta-analysis of 50 experiments found an average effect of about zero, with large variation. [38][39] | We still keep choices small (6 templates, 3 floor packs) for speed, but we do not rely on it. |
 | **Variable rewards** (slot-machine style) | Dopamine responds to unpredictable rewards [40], and that is exactly why loot boxes are criticised. [41] | No random rewards, no gambling, no paid randomness. Coins have **no cash value**. The weekly Pitch Battle is unpredictable only because people vote. |
-| **Scarcity** | Real scarcity raises perceived value [42], but *fake* scarcity is a banned dark pattern in India. | Plot counts and billboard availability are **real** numbers from the database ("N of 112 plots open" on the map; billboards really sell out at 4). |
+| **Scarcity** | Real scarcity raises perceived value [42], but *fake* scarcity is a banned dark pattern in India. | Plot counts and billboard availability are **real** numbers from the database ("N of 144 plots open" on the map; billboards really sell out at 4). |
 
 ## C. Dark patterns we deliberately did NOT use (and why it protects you)
 

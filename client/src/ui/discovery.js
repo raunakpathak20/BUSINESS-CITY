@@ -133,7 +133,11 @@ export function createDiscovery(app) {
           btn.setAttribute('aria-pressed', String(type === tab));
           btn.innerHTML = `${type === 'products' ? 'Products' : 'Businesses'} <small>${matches[type].length}</small>`;
         });
-        if (!matches[tab].length) {
+        if (!matches[tab].length && !app.city.buildings.length) {
+          // A brand-new city: nothing to find yet, so point founders at a plot.
+          results.innerHTML = empty('No HQs yet', `All ${app.city.counts.available} plots are open. Build the first HQ and it shows up here.`, 'Build the first HQ');
+          $('#resetSearch', root).onclick = () => { closePanel(); document.getElementById('myHq')?.click(); };
+        } else if (!matches[tab].length) {
           results.innerHTML = empty('No matches', 'Try another name, price or district.', 'Clear filters');
           $('#resetSearch', root).onclick = () => browse('', '', '', tab);
         } else if (tab === 'products') {

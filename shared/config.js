@@ -12,6 +12,8 @@ export const CITY = {
   FOOT: 28,      // building footprint on a plot
   FLOOR_H: 4.5, GROUND_H: 6,    // height of one floor
   RING: 2,       // rings of built-up "Manhattan" blocks around the startup district (scenery, not plots)
+  // Placeholder building shells on some open plots. Off, so every open plot reads as AVAILABLE.
+  VACANT_SHELLS: false,
 };
 // Half the width of the whole built city (startup district + the Manhattan ring), in metres.
 export const WORLD_HALF = (CITY.N / 2 + CITY.RING) * CITY.PITCH; // 500
@@ -60,9 +62,19 @@ export const ANCHORS = [
     ] },
 ];
 // What stands on block (i, j). Core blocks are 0..N-1; the Manhattan ring runs from -RING to N+RING-1.
+// Harbour Row: the first ring row on the south side (opposite Founders Park) is plots too, not towers.
+// 8 blocks × 4 = 32 more plots, so the city has 104 standard and 40 premium plots (144).
+export const isHarbourRow = (i, j) => j === CITY.N && i >= -1 && i <= CITY.N;
+// The district a plot block belongs to. Harbour Row extends the districts just north of it.
+export function districtAt(i, j) {
+  if (i >= 0 && j >= 0 && i < CITY.N && j < CITY.N) return DISTRICT_MAP[j][i];
+  if (isHarbourRow(i, j)) return DISTRICT_MAP[CITY.N - 1][Math.max(0, Math.min(CITY.N - 1, i))];
+  return null;
+}
 export function blockKind(i, j) {
   const core = i >= 0 && j >= 0 && i < CITY.N && j < CITY.N;
   if (core) return DISTRICT_MAP[j][i] === 'P' ? 'plaza' : anchorAt(i, j) ? 'anchor' : 'plots';
+  if (isHarbourRow(i, j)) return 'plots';
   if (i < -CITY.RING || j < -CITY.RING || i >= CITY.N + CITY.RING || j >= CITY.N + CITY.RING) return 'outside';
   return inPark(i, j) ? 'park' : 'fabric';
 }
@@ -80,7 +92,7 @@ export function areaAt(x, z) {
   if (k === 'park') return { id: 'park', name: PARK.name, color: '#3f8f3a' };
   if (k === 'anchor') { const a = anchorAt(i, j); return { id: 'a:' + a.id, name: `${a.name} HQ`, color: a.accent === '#111111' ? '#333333' : a.accent, district: DISTRICT_MAP[j][i] }; }
   if (k === 'plaza') return { id: 'P', name: 'Founders Square', color: '#111111' };
-  if (k === 'plots') { const d = DISTRICT_MAP[j][i]; return { id: d, name: DISTRICTS[d].name, color: DISTRICTS[d].color, district: d }; }
+  if (k === 'plots') { const d = districtAt(i, j); return { id: d, name: DISTRICTS[d].name, color: DISTRICTS[d].color, district: d }; }
   const side = j < 0 ? 'n' : j >= CITY.N ? 's' : i < 0 ? 'w' : 'e';
   return { id: 'ring-' + side, name: RING_AREAS[side], color: '#5b6470' };
 }
@@ -120,11 +132,11 @@ export function blockCenter(i, j) {
   return { x: (i - (CITY.N - 1) / 2) * CITY.PITCH, z: (j - (CITY.N - 1) / 2) * CITY.PITCH };
 }
 
-// A block next to the plaza is "prime": more footfall, so it costs more.
-// That is how real estate works, and people already understand it.
-function isPrimeBlock(i, j) {
-  const di = Math.abs(i - 2.5), dj = Math.abs(j - 2.5);
-  return Math.max(di, dj) === 1.5;
+// A plot is premium ("prime" in the code) when it looks straight onto Founders Square or an anchor HQ
+// across the street: that is where the footfall is, so it costs more. That is how real estate works,
+// and people already understand it. With this layout it gives exactly 40 premium plots.
+function facesPlaza(i, j, sx, sz) {
+  return blockKind(i + sx, j) === 'plaza' || blockKind(i, j + sz) === 'plaza';
 }
 
 let _plots = null;
@@ -132,21 +144,21 @@ export function generatePlots() {
   if (_plots) return _plots;
   const out = [];
   const off = CITY.PLOT / 2 + 2;
-  for (let j = 0; j < CITY.N; j++) {
-    for (let i = 0; i < CITY.N; i++) {
-      const d = DISTRICT_MAP[j][i];
-      if (d === 'P' || anchorAt(i, j)) continue;
+  for (let j = 0; j <= CITY.N; j++) {
+    for (let i = -1; i <= CITY.N; i++) {
+      if (blockKind(i, j) !== 'plots') continue;
+      const d = districtAt(i, j);
       const c = blockCenter(i, j);
       const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
       corners.forEach(([sx, sz], k) => {
         const near = anchorNear(i, j, sx, sz);
         out.push({
-          id: `p${i}${j}${k}`,
+          id: `p${i < 0 ? 'w' : i}${j}${k}`,
           i, j, k,
           x: c.x + sx * off,
           z: c.z + sz * off,
           district: d,
-          tier: isPrimeBlock(i, j) ? 'prime' : 'standard',
+          tier: near || facesPlaza(i, j, sx, sz) ? 'prime' : 'standard',
           facing: sz, // the building front faces the road on this z side
           near: near ? near.id : null, // next door to an anchor tenant
         });
@@ -185,7 +197,7 @@ export const SKUS = {
   floors3: { id: 'floors3', kind: 'floors', n: 3, days: 30, price: 999, label: '+3 floors', note: '30 days · best value', badge: 'Best value' },
   floors6: { id: 'floors6', kind: 'floors', n: 6, days: 30, price: 1799, label: '+6 floors (Skyline)', note: '30 days' },
   plotStd: { id: 'plotStd', kind: 'plot', tier: 'standard', days: 30, price: 1999, label: 'Extra plot', note: 'standard · 30 days' },
-  plotPrime: { id: 'plotPrime', kind: 'plot', tier: 'prime', days: 30, price: 4999, label: 'Prime plot', note: 'next to the plaza · 30 days' },
+  plotPrime: { id: 'plotPrime', kind: 'plot', tier: 'prime', days: 30, price: 4999, label: 'Premium plot', note: 'faces Founders Square or an anchor HQ · 30 days' },
   billboard: { id: 'billboard', kind: 'billboard', days: 7, price: 2999, label: 'Plaza billboard', note: '7 days' },
   featured: { id: 'featured', kind: 'featured', days: 7, price: 1499, label: 'Featured on Founders Square', note: '7 days' },
   pro: { id: 'pro', kind: 'pro', days: 30, price: 299, label: 'Analytics Pro', note: '30 days' },

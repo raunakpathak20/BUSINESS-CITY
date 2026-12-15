@@ -9,7 +9,7 @@ Founder claims a FREE plot ─► builds HQ (IKEA effect) ─► adds products +
         ▲                                                                              │
         │                                                                              ▼
  pays for floors, billboards,          Visitors arrive ─► quests send them into HQs ─► click products,
- Pro analytics, prime plots  ◄──────── leave reviews, redeem perks (coins) ─► Skyline rank rises
+ Pro analytics, premium plots  ◄──────── leave reviews, redeem perks (coins) ─► Skyline rank rises
         ▲                                                                              │
         └──────────── founder sees analytics + crowns + Ledger mentions ◄──────────────┘
 ```
@@ -38,7 +38,7 @@ Two-sided platforms die if one side is empty [31][32]. So **visitors get their o
 
 ## 2. Free plot and two free floors
 - **For:** founders. **Job:** remove every barrier to the first yes.
-- **How:** one free standard plot per founder (enforced by account, and on the server by email). Prime plots next to the plaza are always paid.
+- **How:** one free standard plot per founder (enforced by account, and on the server by email). Premium plots (facing Founders Square or an anchor HQ) are always paid.
 - **Psychology:** zero-price effect [2]; foot-in-the-door [20]; ownership [4][5].
 - **Abuse:** one free plot per account; in production add a domain-email or phone OTP (see `YOUR_TASKS.md`). Idle plots are released (feature 20).
 - **Metric:** visitor→claim rate; time to claim.
@@ -68,10 +68,10 @@ Two-sided platforms die if one side is empty [31][32]. So **visitors get their o
 - **Abuse:** server-side verification of Razorpay signatures and webhooks; idempotent fulfilment.
 - **Metric:** % of complete HQs that buy floors; average revenue per paying founder.
 
-## 7. Prime plots and extra plots
-- **How:** prime plots ring the plaza (₹4,999/30 days); extra standard plots ₹1,999/30 days. A paid plot is released 7 days after expiry.
+## 7. Premium plots and extra plots
+- **How:** 144 plots in all: 104 standard and 40 premium. Premium plots face Founders Square or an anchor HQ (₹4,999/30 days); extra standard plots ₹1,999/30 days. A paid plot is released 7 days after expiry.
 - **Psychology:** location value is intuitive, like real estate; anchoring [12].
-- **Metric:** prime occupancy.
+- **Metric:** premium occupancy.
 
 ## 8. Visitor quests, coins and perks
 - **For:** visitors (demand side). **Job:** give a reason to walk into HQs and click.
@@ -226,12 +226,12 @@ Two-sided platforms die if one side is empty [31][32]. So **visitors get their o
 - **Metric:** claim rate of near-anchor plots compared with the others; visits per anchor.
 
 ## 39. Clear plots, steady screens, rooftop billboards
-- **How:** empty plots are lawns marked AVAILABLE (gold for prime) with an availability board; the hologram shows only near the plot. LED screens redraw only while a slide moves, never fade to black, and are drawn at 2× resolution. Owners can set their own message (title, text, colours) on their screen, and put a billboard with their logo and name on the roof, from Edit HQ > Screen & billboard.
+- **How:** empty plots are lawns marked AVAILABLE (gold for premium) with an availability board; the hologram shows only near the plot. LED screens redraw only while a slide moves, never fade to black, and are drawn at 2× resolution. Owners can set their own message (title, text, colours) on their screen, and put a billboard with their logo and name on the roof, from Edit HQ > Screen & billboard.
 - **Psychology:** clutter [62]; active frontages [50]; ads labelled [43][48].
 - **Metric:** share of HQs with a custom screen or roof sign; screen ad bookings.
 
 ## 40. City map
-- **How:** M or the Map button. Shows you, every street name, districts, the park, the river, anchors, open plots (green, prime gold), HQs, deals and coin crates. Zoom, pan, search, and click a place to see it or go there. The info line states the city size and how many plots are open.
+- **How:** M or the Map button. Shows you, every street name, districts, the park, the river, anchors, open plots (green, premium gold), HQs, deals and coin crates. Zoom, pan, search, and click a place to see it or go there. The info line states the city size and how many plots are open.
 - **Psychology:** legibility [61]; real numbers, not fake scarcity [42].
 
 ## 41. Driving feel, controls and settings
@@ -260,14 +260,14 @@ Two-sided platforms die if one side is empty [31][32]. So **visitors get their o
 
 ## Virality playbook (launch)
 
-1. **Founding 500**: invite 500 real startups personally before launch; give them "Founding member" status (a future badge) and prime-plot discounts. An empty city kills a two-sided market [32].
+1. **Founding 500**: invite 500 real startups personally before launch; give them "Founding member" status (a future badge) and premium-plot discounts. An empty city kills a two-sided market [32].
 2. **Launch week Pitch Battle** with a real prize (sponsor: an investor on Investor Row).
 3. **Badge on every founder's website**: each HQ link drives new visitors with no ad spend.
 7. **Crowd Pullers race in launch month**: tell the Founding 500 that the 3 HQs bringing the most people each week get featured free. Founders then market the city for you.
 8. **"Free in the city" campaign**: get 50 founders to post a genuinely free City Deal before launch, then promote the Deals page (`/deals`) on social media and deal communities.
 9. **Sky Rings weekend cup**: a weekly lap-time leaderboard; post the winner in the City Ledger.
 4. **Weekly City Ledger post** on LinkedIn and X: openings, crowns, pitch winner.
-5. **College E-cells and incubators**: one district event each month (a hackathon whose winners get prime plots).
+5. **College E-cells and incubators**: one district event each month (a hackathon whose winners get premium plots).
 6. **Seasonal events** (Diwali lights, New Year fireworks): repeat peaks [22].
 
 ## Roadmap after this build

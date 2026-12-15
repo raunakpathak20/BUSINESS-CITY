@@ -11,7 +11,7 @@ npm run build        # esbuild: public/ (live app) + dist/demo.html (single-file
 SEED_DEMO=1 npm start  # http://localhost:8080, fictional sample startups, mock payments
 ```
 
-`dist/demo.html` runs the whole city with no server. It keeps its data in `localStorage` (key `bc.db.v4`). The same file is published as a Claude artifact. Inside that viewer a plain download link does nothing, so files are saved through the viewer's `downloads` capability (`app.inViewer` and `app.downloads` in `main.js`, used by `showPhoto`). The build output (`public/`, `dist/`) is git-ignored, so always rebuild before you test.
+`dist/demo.html` runs the whole city with no server. It keeps its data in `localStorage` (key `bc.db.v5`) and starts as an empty city: no sample startups, every plot open (`freshCity()` in `client/src/api/local.js`). The same file is published as a Claude artifact. Inside that viewer a plain download link does nothing, so files are saved through the viewer's `downloads` capability (`app.inViewer` and `app.downloads` in `main.js`, used by `showPhoto`). The build output (`public/`, `dist/`) is git-ignored, so always rebuild before you test.
 
 ## How it fits together
 
@@ -30,10 +30,10 @@ docs/     research, feature playbook, deploy guide, owner's task list
 
 | File | What it does |
 |---|---|
-| `shared/config.js` | Layout constants (`CITY`, `WORLD_HALF`, `PARK`), `blockKind(i, j)`, `generatePlots()` (112 plots, `near` = next to an anchor), `ANCHORS`, `areaAt(x, z)` (the place name for any point), prices, limits |
+| `shared/config.js` | Layout constants (`CITY`, `WORLD_HALF`, `PARK`), `blockKind(i, j)`, `generatePlots()` (144 plots: 104 standard + 40 premium, `near` = faces an anchor), `CITY.VACANT_SHELLS`, `ANCHORS`, `areaAt(x, z)` (the place name for any point), prices, limits |
 | `shared/engine.js` | All rules. `BUILDING_FIELDS` lists what an owner may edit. `cleanScreenMsg` and `cleanRoofSign` clean the screen and billboard inputs |
 | `shared/discovery.js` | Lightweight product index, search and daily trail selection |
-| `shared/seed.js` | Fictional demo startups (`demo: true`) |
+| `shared/seed.js` | Fictional demo startups (`demo: true`). Used only by `SEED_DEMO=1` on the server and by tests; the browser demo starts empty |
 | `client/src/start.js` | Starts the 3D app or the accessible sample photo tour (`ui/photoTour.js`) when WebGL 2 is unavailable |
 | `client/src/main.js` | Boot, game loop (`frame()`), player and vehicle control, camera, interiors, HUD, keyboard, routes (`#product-<bid>/<pid>`, `#b-<id>`, `#b-anchor:<id>`, `#at-x_z_yaw`, `#ref-<code>`), photo mode |
 | `client/src/world/city.js` | Road grid, kerbs, sidewalks, signals, street furniture, metro, plot markers. Calls `manhattan.js` and `anchors.js` |
@@ -60,6 +60,9 @@ docs/     research, feature playbook, deploy guide, owner's task list
 - The core is 6 × 6 blocks. Block 80 m, road 20 m, pitch 100 m. The core spans ±300 m around Founders Square (0, 0).
 - `CITY.RING = 2` adds two rings of blocks around the core, so the city spans ±500 m (`WORLD_HALF`). The river runs beyond that.
 - `blockKind(i, j)` returns `plaza`, `anchor`, `plots`, `park`, `fabric` (background towers) or `outside`.
+- Plots: 4 per block on the 28 core plot blocks (112) plus **Harbour Row**, the first ring row south of the core (`isHarbourRow`, j = 6, i −1 to 6: 32 plots). 144 in all. `districtAt(i, j)` gives a block's district (Harbour Row takes the district north of it). Plot ids are `p<i><j><k>`, with `w` for i = −1 (`pw60`).
+- **Premium plots** (tier id `prime`, label "Premium") face Founders Square or face an anchor HQ across the street: 40 plots. The rest are standard (one free per founder).
+- `CITY.VACANT_SHELLS` (off) would put placeholder building shells on some open plots. Off, every open plot is a lawn painted AVAILABLE with a board.
 - Anchors sit on blocks (1,1), (4,1), (1,4) and (4,4). Founders Park covers i 1–4, j −2 to −1.
 - `areaAt(x, z)` names any point. The HUD, the map and photo captions all use it.
 
@@ -116,7 +119,7 @@ Listen for `pageerror` and console errors. A change is not done while the page t
 ## Ideas not built yet
 
 - Real anchor tenants (needs signed agreements; see `docs/YOUR_TASKS.md`).
-- A price premium for plots next to anchors (the `near` flag is ready in `generatePlots`).
+- A separate price for plots that face an anchor (the `near` flag is ready in `generatePlots`; today they share the premium price).
 - Interiors for the upper floors of anchor HQs, beyond the generic office floor.
 - Traffic that follows signals at every junction of the outer ring.
 - A light mode for the map, and the map on the server-rendered `/city` page.

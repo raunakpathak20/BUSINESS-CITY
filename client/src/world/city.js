@@ -6,7 +6,7 @@
 // can build a mental map of, so they keep exploring instead of getting lost.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CITY, DISTRICT_MAP, DISTRICTS, LANDMARKS, BILLBOARD_SPOTS, ANCHORS, blockCenter, WORLD_HALF, PARK, blockKind } from '../../../shared/config.js';
+import { CITY, DISTRICT_MAP, DISTRICTS, LANDMARKS, BILLBOARD_SPOTS, ANCHORS, blockCenter, WORLD_HALF, PARK, blockKind, districtAt } from '../../../shared/config.js';
 import { surfaces, surfacesReady } from './surfaces.js';
 import { publicGarden, fountain, civicDetails } from './plaza.js';
 import { addTrees } from './trees.js';
@@ -290,7 +290,7 @@ function buildBlocks(scene, kit) {
     }
     if (kind !== 'plots') continue;
     // startup blocks: a district-coloured inlay line along the sidewalk and a green courtyard cross
-    const col = DISTRICTS[DISTRICT_MAP[j][i]].color;
+    const col = DISTRICTS[districtAt(i, j)].color;
     for (const s of [-1, 1]) {
       kit.box(B - 2, 0.02, 0.25, col, { x: c.x, y: KERB + 0.01, z: c.z + s * (B / 2 - SW - 0.2) });
       kit.box(0.25, 0.02, B - 2, col, { x: c.x + s * (B / 2 - SW - 0.2), y: KERB + 0.01, z: c.z });
@@ -669,7 +669,7 @@ export function setBillboard(face, data, color) {
 
 // ---------- Open plots ----------
 // Every open plot is a tidy lawn with a painted boundary and big "AVAILABLE" lettering that reads
-// from the air, corner posts lit green (free) or gold (prime), and a real-estate board facing the
+// from the air, corner posts lit green (free) or gold (premium), and a real-estate board facing the
 // street. The wireframe "your HQ here" hologram only appears when you are close, so the skyline
 // stays clean from a distance.
 const PLOT_ASSETS = {};
@@ -679,7 +679,7 @@ function paintTexture(prime) {
   g.strokeStyle = col; g.lineWidth = 7; g.setLineDash([26, 16]); g.strokeRect(14, 14, S - 28, S - 28); g.setLineDash([]);
   g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = '800 86px "Space Grotesk", Inter, sans-serif'; g.fillText('AVAILABLE', S / 2, S / 2 - 40);
-  g.font = '700 48px Inter, sans-serif'; g.fillText(prime ? 'PRIME PLOT' : 'FREE PLOT', S / 2, S / 2 + 42);
+  g.font = '700 48px Inter, sans-serif'; g.fillText(prime ? 'PREMIUM PLOT' : 'FREE PLOT', S / 2, S / 2 + 42);
   g.font = '600 30px Inter, sans-serif'; g.fillText('36 × 36 m', S / 2, S / 2 + 98);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
@@ -688,8 +688,8 @@ function boardTexture(prime, near) {
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
   g.fillStyle = prime ? '#c99a1e' : '#0e7a52'; g.fillRect(0, 0, W, 96);
   g.fillStyle = '#ffffff'; g.font = '800 58px "Space Grotesk", Inter, sans-serif'; g.textBaseline = 'middle'; g.fillText('AVAILABLE', 26, 50);
-  g.font = '700 24px Inter, sans-serif'; g.textAlign = 'right'; g.fillText(prime ? 'PRIME' : 'FREE', W - 24, 50); g.textAlign = 'left';
-  g.fillStyle = '#111111'; g.font = '700 34px Inter, sans-serif'; g.fillText(prime ? 'Prime plot for your HQ' : 'Free plot for your HQ', 26, 136);
+  g.font = '700 24px Inter, sans-serif'; g.textAlign = 'right'; g.fillText(prime ? 'PREMIUM' : 'FREE', W - 24, 50); g.textAlign = 'left';
+  g.fillStyle = '#111111'; g.font = '700 34px Inter, sans-serif'; g.fillText(prime ? 'Premium plot for your HQ' : 'Free plot for your HQ', 26, 136);
   g.fillStyle = '#4b5563'; g.font = '500 26px Inter, sans-serif'; g.fillText('36 × 36 m · floors 1 and 2 free', 26, 180);
   if (near) { g.fillStyle = '#111111'; g.font = '700 26px Inter, sans-serif'; g.fillText(`Next to ${near} HQ`, 26, 222); }
   g.fillStyle = '#111111'; g.fillRect(0, H - 58, W, 58);

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../shared/engine.js';
-import { generatePlots, FREE_FLOORS, ANCHORS, PARK, WORLD_HALF, blockCenter, areaAt } from '../shared/config.js';
+import { generatePlots, FREE_FLOORS, ANCHORS, PARK, WORLD_HALF, CITY, blockCenter, blockKind, areaAt } from '../shared/config.js';
 import { seedDemo } from '../shared/seed.js';
 
 const T0 = Date.UTC(2026, 11, 14, 10);
@@ -10,11 +10,19 @@ const DAY = 86400000;
 const fresh = () => { const db = E.emptyDB(); const a = E.createUser(db, { name: 'Asha', now: T0 }); const v = E.createUser(db, { name: 'Vik', now: T0 }); return { db, a, v }; };
 const std = () => generatePlots().filter((p) => p.tier === 'standard');
 
-test('112 plots (4 blocks go to anchor HQs), prime plots ring the plaza', () => {
+test('144 plots: 104 standard and 40 premium, none on an anchor block', () => {
   const ps = generatePlots();
-  assert.equal(ps.length, 112);
-  assert.ok(ps.some((p) => p.tier === 'prime') && ps.some((p) => p.tier === 'standard'));
-  assert.equal(new Set(ps.map((p) => p.id)).size, 112);
+  assert.equal(ps.length, 144);
+  assert.equal(ps.filter((p) => p.tier === 'standard').length, 104);
+  assert.equal(ps.filter((p) => p.tier === 'prime').length, 40);
+  assert.equal(new Set(ps.map((p) => p.id)).size, 144);
+  // Harbour Row: the first ring row south of the district is plots too
+  assert.equal(ps.filter((p) => p.j === CITY.N).length, 32);
+  // premium = faces Founders Square or an anchor HQ across the street
+  for (const p of ps.filter((x) => x.tier === 'prime')) {
+    const plaza = blockKind(p.i + Math.sign(p.x - blockCenter(p.i, p.j).x), p.j) === 'plaza' || blockKind(p.i, p.j + Math.sign(p.z - blockCenter(p.i, p.j).z)) === 'plaza';
+    assert.ok(plaza || p.near, `${p.id} is premium for a reason`);
+  }
   // no plot sits on an anchor block
   for (const a of ANCHORS) { const c = blockCenter(a.block[0], a.block[1]); assert.ok(!ps.some((p) => Math.abs(p.x - c.x) < 40 && Math.abs(p.z - c.z) < 40)); }
 });

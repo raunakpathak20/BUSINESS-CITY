@@ -31,6 +31,7 @@ const LOOKS = [
 // A portion of unused lots have a replaceable shell, keeping streets active
 // until an owner claims the plot. The plaza-facing corners stay open.
 export function vacantHeight(p) {
+  if (!CITY.VACANT_SHELLS) return 0; // every open plot shows as an AVAILABLE lawn
   const r = rng('vacant/' + p.id);
   if (r() < .22 || p.tier === 'prime' && Math.min(Math.abs(p.x), Math.abs(p.z)) === 30 && Math.max(Math.abs(p.x), Math.abs(p.z)) < 150) return 0;
   const outside = Math.max(Math.abs(p.x), Math.abs(p.z)) > 200;
@@ -320,12 +321,11 @@ export function buildManhattan(scene, { colliders, kerb, addTrees }) {
       const H = vacantHeight(p), R = rng('district/' + p.id);
       const x = p.x, z = p.z, front = p.facing;
       if (!H) {
-        // Plant the back and edges of the garden, leaving the plot board and
-        // the centre of the lawn accessible.
-        for (const dx of [-11, -4, 4, 11]) trees.push([x + dx, z - front * (10 + 3 * R()), .9 + R() * .8, kerb]);
+        // Keep the lawn open so the AVAILABLE paint reads from the street and
+        // the air: low side hedges and one tree in each back corner only.
         for (const side of [-1, 1]) {
           detail.box(1.2, .65, 16, '#507046', { x: x + side * 14, y: kerb + .34, z }, 'leaf');
-          trees.push([x + side * 13.5, z + 6 * front, .85 + R() * .4, kerb]);
+          trees.push([x + side * 14, z - front * 14.5, .8 + R() * .35, kerb]);
         }
         continue;
       }

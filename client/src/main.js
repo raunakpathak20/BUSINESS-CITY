@@ -613,7 +613,7 @@ function updateNearest() {
   }
   for (const [pid] of plotMarkers) {
     const p = plotById(pid); const dist = Math.min(Math.hypot(p.x - px, p.z - pz) - 8, Math.hypot(p.x - px, p.z + p.facing * (CITY.PLOT / 2) - pz));
-    if (dist < 8 && dist < bd) { bd = dist; best = { type: 'plot', id: pid, label: p.tier === 'prime' ? 'View prime plot' : 'Claim this plot' }; }
+    if (dist < 8 && dist < bd) { bd = dist; best = { type: 'plot', id: pid, label: p.tier === 'prime' ? 'View premium plot' : 'Claim this plot' }; }
   }
   const key = best ? best.type + best.id + best.label : '';
   if (key !== (nearest ? nearest.type + nearest.id + nearest.label : '')) {
@@ -1041,7 +1041,7 @@ document.addEventListener('fullscreenchange', () => {
 function claimNearest() {
   const px = player.position.x, pz = player.position.z;
   const free = plots.filter((p) => !app.city.plots[p.id] && p.tier === 'standard').sort((a, b) => Math.hypot(a.x - px, a.z - pz) - Math.hypot(b.x - px, b.z - pz))[0];
-  if (!free) return toast('All standard plots are taken. Prime plots are still available.', 'bad');
+  if (!free) return toast('All standard plots are taken. Premium plots are still available.', 'bad');
   teleport(free.x, free.z + free.facing * (CITY.PLOT / 2 + 3), free.facing > 0 ? 0 : Math.PI);
   P.showPlot(app, free.id);
 }

@@ -52,16 +52,16 @@ export function showPlot(app, plotId) {
   const sku = p.tier === 'prime' ? SKUS.plotPrime : SKUS.plotStd;
   const anchor = p.near && ANCHORS.find((a) => a.id === p.near);
   // Zero-price effect (Shampanier, Mazar and Ariely 2007): "Free" is shown as the headline offer.
-  openPanel(p.tier === 'prime' ? 'Prime plot' : 'Available plot', `
+  openPanel(p.tier === 'prime' ? 'Premium plot' : 'Available plot', `
     <div class="hero" style="--c:${d.color}"><b>${h(d.name)}</b><span>${h(d.blurb)}</span></div>
     ${anchor ? `<div class="nearAnchor"><img alt="" src="${wordmarkUrl(anchor)}"><span>Next door to <b>${h(anchor.name)} HQ</b>. Its visitors walk past this plot.</span></div>` : ''}
     <ul class="facts">
       <li><span>Plot</span><b>${h(p.id.toUpperCase())} · ${CITY.PLOT} m × ${CITY.PLOT} m</b></li>
-      <li><span>Location</span><b>${[p.tier === 'prime' ? 'Next to Founders Square (highest footfall)' : 'District street', anchor ? `beside ${h(anchor.name)} HQ` : ''].filter(Boolean).join(', ')}</b></li>
+      <li><span>Location</span><b>${[p.tier === 'prime' ? (anchor ? 'Faces an anchor HQ (high footfall)' : 'Faces Founders Square (highest footfall)') : 'District street', anchor ? `beside ${h(anchor.name)} HQ` : ''].filter(Boolean).join(', ')}</b></li>
       <li><span>Includes</span><b>Your HQ, ${FREE_FLOORS} free floors, a lobby board and a showroom</b></li>
     </ul>
     ${!hasFree && p.tier !== 'prime' ? `<div class="offer"><div><b class="big">Free</b><span>Your first plot. One per founder.</span></div><button class="btn primary" id="claim">Claim this plot</button></div>` : ''}
-    ${!hasFree && p.tier === 'prime' ? `<p class="muted">Your free plot can be any standard plot. Prime plots next to the plaza are paid.</p>` : ''}
+    ${!hasFree && p.tier === 'prime' ? `<p class="muted">Your free plot can be any standard plot. Premium plots, facing Founders Square or an anchor HQ, are paid.</p>` : ''}
     <div class="offer"><div><b class="big">${inr(sku.price)}</b><span>${h(sku.label)} · ${h(sku.note)}</span></div><button class="btn ${hasFree || p.tier === 'prime' ? 'primary' : ''}" id="buy">Get this plot</button></div>
     <p class="fine">${app.city.counts.available} of ${app.city.counts.total} plots are still open.</p>`, (root) => {
     $('#claim', root)?.addEventListener('click', async () => {
@@ -97,7 +97,7 @@ export function showAnchor(app, id) {
     <div class="row"><button class="btn primary" id="aEnter">Walk in</button><button class="btn" id="aDoor">Go to the door</button></div>
     <h4>Plots next door</h4>
     ${open.length ? `<p class="muted">${open.length} of ${near.length} plots facing ${h(a.name)} are open. Startups here get the anchor's foot traffic.</p>
-      <div class="plotPicks">${open.slice(0, 8).map((p) => `<button class="pp ${p.tier}" data-p="${p.id}"><b>${h(p.id.toUpperCase())}</b><span>${p.tier === 'prime' ? 'Prime' : 'Standard'}</span></button>`).join('')}</div>`
+      <div class="plotPicks">${open.slice(0, 8).map((p) => `<button class="pp ${p.tier}" data-p="${p.id}"><b>${h(p.id.toUpperCase())}</b><span>${p.tier === 'prime' ? 'Premium' : 'Standard'}</span></button>`).join('')}</div>`
       : '<p class="muted">Every plot next to this HQ is taken. Try another anchor.</p>'}
     <p class="fine">The anchor companies in this demo are fictional. A real company can take an anchor block with a custom tower and its services inside: see the Pitch desk.</p>`, (root) => {
     $('#aEnter', root).addEventListener('click', () => app.goAnchor(id, true));
@@ -628,6 +628,7 @@ export async function showSkyline(app) {
   const lb = await app.api.leaderboard();
   openPanel('The Skyline', `
     <p class="muted">Ranked by real engagement over the last 7 days: unique visitors, clicks, reviews and verification. The top 3 wear a crown on their roof. Money cannot buy a rank.</p>
+    ${lb.length ? '' : '<p class="muted">No HQs on the Skyline yet. The first startups to open here start the ranking.</p>'}
     <ol class="rank">${lb.map((r, i) => `<li><button class="lrow" data-go="${h(r.id)}"><span class="pos">${i + 1}</span><span><b>${h(r.name)}${r.verified ? ' ✓' : ''}</b><small>${h(DISTRICTS[r.district].name)} · ${r.uniques} visitors · ${r.clicks} clicks${r.reviews ? ` · ${r.rating}★` : ''}</small></span><span class="score">${r.score}</span>${r.demo ? '<span class="chip ghost">Sample</span>' : ''}</button></li>`).join('')}</ol>`,
   (root) => $$('[data-go]', root).forEach((r) => r.onclick = () => app.goTo(r.dataset.go)));
 }

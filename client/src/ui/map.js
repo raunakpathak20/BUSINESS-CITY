@@ -3,7 +3,7 @@
 // a you-are-here arrow with your heading, districts and street names, every HQ, the open plots,
 // the anchor HQs, the park and the river, a scale bar and a north arrow. Click anything to see
 // what it is and travel there.
-import { CITY, WORLD_HALF, PARK, ANCHORS, DISTRICTS, DISTRICT_MAP, LANDMARKS, blockKind, blockCenter, areaAt } from '../../../shared/config.js';
+import { CITY, WORLD_HALF, PARK, ANCHORS, DISTRICTS, DISTRICT_MAP, LANDMARKS, blockKind, blockCenter, areaAt, districtAt } from '../../../shared/config.js';
 import { roads, colliders, EW, NS } from '../world/city.js';
 import { $, $$, h } from './dom.js';
 
@@ -40,7 +40,7 @@ function baseLayer(world) {
     const k = blockKind(i, j), c = blockCenter(i, j);
     if (k === 'park' || k === 'plaza' || k === 'outside') continue;
     rect(c.x - B / 2, c.z - B / 2, c.x + B / 2, c.z + B / 2, COL.block);
-    if (k === 'plots') { g.globalAlpha = 0.16; rect(c.x - B / 2, c.z - B / 2, c.x + B / 2, c.z + B / 2, DISTRICTS[DISTRICT_MAP[j][i]].color); g.globalAlpha = 1; }
+    if (k === 'plots') { g.globalAlpha = 0.16; rect(c.x - B / 2, c.z - B / 2, c.x + B / 2, c.z + B / 2, DISTRICTS[districtAt(i, j)].color); g.globalAlpha = 1; }
     if (k === 'anchor') { const a = ANCHORS.find((x) => x.block[0] === i && x.block[1] === j); g.globalAlpha = 0.22; rect(c.x - B / 2, c.z - B / 2, c.x + B / 2, c.z + B / 2, a.accent === '#111111' ? '#555555' : a.accent); g.globalAlpha = 1; }
   }
   // Founders Square
@@ -90,7 +90,7 @@ export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, sh
     g.drawImage(bl, (view.cx - W / 2 / s + EXTENT) * K, (view.cz - H / 2 / s + EXTENT) * K, (W / s) * K, (H / s) * K, 0, 0, W, H);
     const me = app.me?.user.id;
     const half = CITY.PLOT / 2 - 1;
-    // plots: open ones in green (prime in gold), taken ones in the HQ's colour
+    // plots: open ones in green (premium in gold), taken ones in the HQ's colour
     if (layers.plots) for (const p of plots) {
       if (app.city.plots[p.id]) continue;
       const x = X(p.x - half), y = Y(p.z - half), w = 2 * half * s;
@@ -337,7 +337,7 @@ export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, sh
       actions = [['Open', () => { hide(); showHq(t.b.id); }], ['Go there', () => { hide(); app.goTo(t.b.id); }]];
     } else if (t.kind === 'plot') {
       const an = t.p.near && ANCHORS.find((a) => a.id === t.p.near);
-      html = `<b>Plot ${h(t.p.id.toUpperCase())} · open</b><span>${t.p.tier === 'prime' ? 'Prime plot' : 'Free plot'} · 36 × 36 m · ${h(areaAt(t.p.x, t.p.z).name)}</span>${an ? `<span>Next to ${h(an.name)} HQ</span>` : ''}`;
+      html = `<b>Plot ${h(t.p.id.toUpperCase())} · open</b><span>${t.p.tier === 'prime' ? 'Premium plot' : 'Free plot'} · 36 × 36 m · ${h(areaAt(t.p.x, t.p.z).name)}</span>${an ? `<span>Next to ${h(an.name)} HQ</span>` : ''}`;
       actions = [['View plot', () => { hide(); showPlot(t.p.id); }], ['Go there', () => { hide(); goPlot(t.p.id); }]];
     } else if (t.kind === 'landmark') {
       html = `<b>${h(t.L.name)}</b><span>Landmark in Founders Square</span>`;

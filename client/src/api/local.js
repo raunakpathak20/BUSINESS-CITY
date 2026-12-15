@@ -1,16 +1,19 @@
 // Demo backend: the real rules engine running in the browser, saved to localStorage.
 // It lets anyone try the city with no server. Data stays in this browser only.
 import * as E from '../../../shared/engine.js';
-import { seedDemo } from '../../../shared/seed.js';
 
-const KEY = 'bc.db.v4', UKEY = 'bc.uid.v4'; // v4: the Manhattan ring, anchor HQs, 112 plots, rooftop billboards (a fresh demo city)
+const KEY = 'bc.db.v5', UKEY = 'bc.uid.v5'; // v5: no sample startups, 144 open plots (104 standard, 40 premium)
+
+// The demo city starts empty: every plot is open and no sample startups are added. `demo` stays on,
+// because no money moves in the browser demo and the UI says so.
+function freshCity() { const db = E.emptyDB(); db.demo = true; return db; }
 
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) { const db = JSON.parse(raw); if (db && db.v === 2) return E.migrate(db); }
   } catch {}
-  return seedDemo(Date.now());
+  return freshCity();
 }
 
 export function createLocalApi() {
@@ -34,7 +37,7 @@ export function createLocalApi() {
     async signUp({ name, ref, via }) { const u = E.createUser(db, { name, ref, via, now: now() }); uid = u.id; try { localStorage.setItem(UKEY, uid); } catch {} save(); return this.me(); },
     async signIn(d) { return this.signUp(d); },
     async signOut() { uid = null; try { localStorage.removeItem(UKEY); } catch {} },
-    async resetDemo() { db = seedDemo(Date.now()); uid = null; try { localStorage.removeItem(UKEY); } catch {} save(); },
+    async resetDemo() { db = freshCity(); uid = null; try { localStorage.removeItem(UKEY); } catch {} save(); },
     city: () => Promise.resolve(E.publicCity(db, now())),
     building: (id) => Promise.resolve(E.publicBuilding(db, id, uid, now())),
     claim: (plotId) => run(() => E.claimPlot(db, need(), plotId, now()).id),
