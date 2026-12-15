@@ -1,0 +1,52 @@
+# What only you can do
+
+The software is built. These steps need your identity, your money, your signature or your judgement, so I could not do them. They are in the order I would do them.
+
+## 1. Business and legal (week 1–2)
+- [ ] **Final name and trademark.** "Business City" is a working title and generic, so it is hard to trademark. Pick a distinctive name, search it on the IP India trademark registry (ipindia.gov.in), and file in Class 35, 41 and 42.
+- [ ] **Buy the domain** for that name.
+- [ ] **Register the company** (Private Limited is best for raising money), then PAN, GST registration and a current bank account. Razorpay needs these for KYC.
+- [ ] **Have a lawyer write and approve:** Terms of Service, Privacy Policy (Digital Personal Data Protection Act 2023), Refund and Cancellation Policy (Razorpay requires one), Marketplace Terms for startup sales, and Community Guidelines.
+- [ ] **Appoint a Grievance Officer** and publish their name and contact on the site, as required for intermediaries under India's IT Rules 2021.
+- [ ] **Confirm coins are legal as designed**: no cash value, cannot be bought, cannot be withdrawn. Keep it that way.
+- [ ] **Pick an escrow partner** for startup sales (for example a licensed escrow provider) and sign the 3% success-fee terms. Do not hold buyers' money yourself.
+
+## 2. Payments (week 2)
+- [ ] Create a **Razorpay** account and finish KYC.
+- [ ] Create **test** API keys first; put them in `.env` as `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`.
+- [ ] In Razorpay > Webhooks, add `https://YOUR-DOMAIN/api/webhooks/razorpay` for `payment.captured` and `order.paid`, and put its secret in `RAZORPAY_WEBHOOK_SECRET`.
+- [ ] Do one test purchase of each product, then switch to **live** keys.
+- [ ] **Decide final prices.** Mine are starting points in `shared/config.js` (`SKUS`). Change only that file.
+
+## 3. Hosting (week 2)
+- [ ] Choose a host in Mumbai or another Indian region (for example DigitalOcean Bangalore, AWS Mumbai, Railway or Render). One small server (2 vCPU, 4 GB) is enough to start.
+- [ ] Follow `docs/DEPLOY.md`: set the environment variables, run `npm ci && npm run build && npm start` behind HTTPS.
+- [ ] Set a long random `ADMIN_TOKEN` and keep it private.
+- [ ] Turn on daily server backups (the app also writes `data/backups/`). Copy them off the server weekly.
+- [ ] Keep `SEED_DEMO=0` in production so the fictional sample startups never appear as real ones.
+- [ ] Set `PUBLIC_URL=https://your-domain` so HQ pages, the sitemap and badges use your real domain. Then submit `https://your-domain/sitemap.xml` in **Google Search Console** and **Bing Webmaster Tools** (needs your Google/Microsoft account and DNS access).
+
+## 4. Accounts I did not set up for you
+- [ ] **Email provider** (for example Amazon SES, Postmark or Resend) for password reset, email verification, receipts and "your floors expire in 3 days" reminders. Tell me which one and I will wire it in.
+- [ ] **Error monitoring** (for example Sentry) and **privacy-friendly analytics** (for example Plausible). Add a cookie/consent notice if your analytics needs one.
+- [ ] **GitHub repository**: create a private repo and give me access (or tell me its name) if you want me to push this code.
+
+## 5. Content and community (before launch)
+- [ ] **Recruit the Founding 500**: real startups that build their HQ before launch. A city with no buildings will not attract visitors; this is the most important task on this list.
+- [ ] Recruit 5–10 real **investors** for Investor Row and verify them yourself.
+- [ ] A **sponsor and prize** for the first Pitch Battle.
+- [ ] A **brand designer** for the final logo and identity (the current look is a clean placeholder system).
+
+## 6. Running it (every week)
+- [ ] Review **reports** daily: `GET /api/admin/overview` with your admin token; take down bad HQs with `POST /api/admin/buildings/<id>/archive`.
+- [ ] Post the **City Ledger** highlights weekly (openings, crowns, pitch winner) on LinkedIn and X.
+- [ ] Review new **City screen ads** (`GET /api/admin/overview` lists active ones; `POST /api/admin/screen-ads/<building id>/remove` takes one down). Take down anything misleading: you are the publisher, and ASCI expects ads to be honest and labelled.
+- [ ] Test on **real phones** (low-end Android especially) and tell me what feels slow. Phones start in **Fast** graphics; the HD button turns on bloom and sharper shadows. Tell me your target phone and I will tune traffic and pedestrian counts for it.
+- [ ] Check new **City Deals** weekly: a deal marked "free" must need no purchase. Archive HQs that mislead.
+- [ ] Every Monday the top 3 **Crowd Pullers** are featured automatically. Post them on LinkedIn and X; it is the best reason for founders to share their HQ link.
+- [ ] Get **50 real free deals** before launch (a free trial, a free sample, a free consult). The Deals page is the easiest thing to market to visitors.
+- [ ] Watch the metrics in `FEATURE_PLAYBOOK.md` and tell me which to improve first.
+
+## 7. When you grow
+- [ ] Past ~5,000 weekly active users, move from the JSON store to **Postgres** (`docs/schema.sql` is ready). I can do the migration.
+- [ ] Phone OTP verification if you see fake accounts farming free plots or votes.

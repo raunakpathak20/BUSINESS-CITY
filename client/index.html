@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Business City</title>
+<meta name="claude:search" content="Business City is an open-world 3D city where startups and brands build their own headquarters on free plots. Visitors walk the streets, enter buildings, browse product showrooms with direct links, earn coins on quests and vote in weekly pitch battles. Founders customise their HQ, unlock extra floors, rent billboards and list their startup for sale at the Auction House. It resembles a virtual trade-fair or metaverse business district.">
+<meta name="description" content="An open-world 3D city where startups build their HQ, showcase products and meet customers, investors and buyers.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<!--STYLES-->
+<!--MODE-->
+</head>
+<body>
+<div id="stage" aria-label="3D city view"></div>
+<div id="loading">Building the city…</div>
+
+<header id="top">
+  <button id="brand" title="Back to Founders Square">Business City</button>
+  <span id="where" style="--c:#111">Founders Square</span>
+  <span id="live" hidden></span>
+  <nav id="nav" aria-label="City">
+    <button data-nav="directory">Directory</button>
+    <button data-nav="deals" class="hot">Deals</button>
+    <button data-nav="jobs">Jobs</button>
+    <button data-nav="passport">Passport</button>
+    <button data-nav="metro">Metro</button>
+    <button data-nav="skyline">Skyline</button>
+    <button data-nav="market">Auction House</button>
+    <button data-nav="pitch">Pitch</button>
+    <button data-nav="ledger">Ledger</button>
+  </nav>
+  <div id="wallet"></div>
+  <button id="myHq" class="cta">Claim a free plot</button>
+  <button id="account">Sign in</button>
+</header>
+
+<aside id="questMini" aria-live="polite"></aside>
+<canvas id="minimap" width="200" height="200" aria-label="Minimap. Click to walk there."></canvas>
+<span id="plotsLeft" class="sr"></span>
+<button id="prompt" hidden></button>
+<div id="drive" aria-label="Walk, ride, drive or fly"></div>
+<div id="raceHud" hidden aria-live="polite"></div>
+<div id="hover" hidden></div>
+<div id="joy" hidden aria-hidden="true"><span id="joyKnob"></span></div>
+
+<section id="panel" hidden aria-labelledby="panelTitle">
+  <div class="phead"><h2 id="panelTitle"></h2><button id="panelClose" aria-label="Close">✕</button></div>
+  <div id="panelBody"></div>
+</section>
+<div id="interiorHud" hidden></div>
+<div id="modal" hidden role="dialog" aria-modal="true"><div class="box" id="modalBody"></div></div>
+<div id="toasts"></div>
+<p id="demoBar" hidden>Demo city: the startups are fictional samples and your data stays in this browser. No payment is ever taken.</p>
+
+<div id="intro">
+  <div class="introBox">
+    <h1>Business City</h1>
+    <p class="lead">An open city where startups build their HQ. Walk in, try products, meet founders, back the next big thing.</p>
+    <ul>
+      <li><b>Founders</b> get a free plot and two free floors. Design your building and fill your showroom with products that link straight to your store.</li>
+      <li><b>Visitors</b> explore eight districts, earn coins on quests and spend them on real perks.</li>
+      <li><b>Buyers and investors</b> find startups that are raising or for sale, with data rooms.</li>
+    </ul>
+    <p class="fine" id="introCount"></p>
+    <div class="row"><button class="btn primary" id="introClaim">Claim a free plot</button><button class="btn" id="introExplore">Explore the city</button></div>
+    <p class="fine">Move: WASD or click the ground · Look: drag · Enter: E · Search: /</p>
+  </div>
+</div>
+<!--SCRIPT-->
+</body>
+</html>
