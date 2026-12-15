@@ -1,6 +1,6 @@
 // Business City: client entry. Owns the 3D world, the player, the camera and the glue to the UI.
 import * as THREE from 'three';
-import { CITY, CITY_HQ, DISTRICT_MAP, DISTRICTS, LANDMARKS, BILLBOARD_SPOTS, generatePlots, plotById, blockCenter, WORLD_HALF, areaAt } from '../../shared/config.js';
+import { CITY, CITY_HQ, DISTRICT_MAP, DISTRICTS, LANDMARKS, BILLBOARD_SPOTS, generatePlots, plotById, blockCenter, WORLD_HALF, areaAt, PHASES } from '../../shared/config.js';
 import { buildCity, colliders, pickables, makePlotMarker, setBillboard, groundY, KERB, roads } from './world/city.js';
 import { makeBuilding, disposeBuilding, setNight } from './world/buildings.js';
 import { makeAvatar, animateAvatar, setAvatarColors, setPose } from './world/avatar.js';
@@ -22,6 +22,8 @@ import { setGlowLevel } from './world/geo.js';
 import { buildInterior } from './world/interior.js';
 import { hqSummary } from './world/cityhq.js';
 import { buildHQInterior } from './world/hqInterior.js';
+import { createDoorRig } from './world/doors.js';
+import { makeSite, makePhaseSite } from './world/construction.js';
 import { createCityMap } from './ui/map.js';
 import { createEngineSound } from './world/audio.js';
 import { burst, updateFx } from './world/fx.js';
@@ -48,6 +50,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.localClippingEnabled = true; // construction sites reveal a building floor by floor
 stage.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -98,6 +101,9 @@ const plotMarkers = new Map();    // pid -> group
 const bColliders = new Map();     // bid -> collider
 let interior = null;              // { b, floor, view }
 let currentDistrict = '';
+const shownNotes = new Set();
+let watching = null;              // bid whose construction the camera was sent to watch
+let siteCam = null;               // the crane shot while it goes up (any key, drag or step hands the camera back)
 let nearest = null;
 
 const app = {
@@ -112,12 +118,37 @@ const app = {
     if (r === null) app.me = null;
     else app.me = await api.me();
     renderHud();
+    // notes from the city (a plot phase opening for the waitlist): show once, then mark read
+    for (const n of app.me?.user?.notes || []) {
+      if (shownNotes.has(n.id)) continue;
+      shownNotes.add(n.id);
+      toast(n.text, 'good', 9000);
+      api.readNote(n.id).catch(() => {});
+    }
     return app.me;
   },
   preview(bid, spec) {
     const sum = app.city.buildings.find((b) => b.id === bid);
     if (!sum) return;
-    placeBuilding(spec ? { ...sum, ...spec, opening: sum.opening, crown: sum.crown, featured: sum.featured, verified: sum.verified } : sum, true);
+    placeBuilding(spec ? { ...sum, ...spec, opening: sum.opening, crown: sum.crown, featured: sum.featured, verified: sum.verified, build: null } : sum, true);
+  },
+  // what the HQ Builder needs to draw its own 3D preview with the city's look
+  world3d: { get environment() { return scene.environment; }, screens },
+  openEditor: (bid, tab) => P.showEditor(app, bid, tab),
+  // after "Build my HQ": stand across the street and watch the crane put it up
+  watchBuild(bid, fresh) {
+    const b = app.city.buildings.find((x) => x.id === bid);
+    const p = b && plotById(b.plotId);
+    if (!p) return;
+    closePanel(); if (interior) exitInterior();
+    if (mode() === 'jet') setMode('walk', true);
+    // across the street, on the far pavement; a slow crane shot frames the site until you move
+    teleport(p.x, p.z + p.facing * 43, p.facing > 0 ? 0 : Math.PI);
+    watching = bid;
+    const rail = Math.min(...[-1, 1].map((sd) => (sd * CITY.N / 2 * CITY.PITCH - p.z) * p.facing).filter((d) => d > 0), 999); // metro viaduct ahead, if any
+    siteCam = b.build ? { x: p.x, z: p.z, f: p.facing, rail, t0: performance.now() / 1000, until: 0, first: true } : null;
+    const s = b.build ? Math.round(b.build.left / 1000) : 0;
+    toast(s ? `${fresh ? 'Construction has started' : 'The builders are back'}: ${b.name} goes up in about ${s} s. Everyone in the city can watch.` : `${b.name} is updated.`, 'good', 6500);
   },
   celebrate(bid, big) {
     const g = buildingMeshes.get(bid);
@@ -149,6 +180,7 @@ const app = {
     assist: () => rides.state.assist, setAssist(on) { rides.state.assist = on; try { localStorage.setItem('bc.assist', on ? '1' : '0'); } catch {} },
     hd: () => env.quality === 'high', setHd(on) { env.setQuality(on ? 'high' : 'low'); resize(); try { localStorage.setItem('bc.quality', on ? 'high' : 'low'); } catch {} renderDriveHud(); },
     night: () => nightView, setNight(on) { if (on !== nightView) toggleTime(); },
+    autoDoor: () => autoDoor, setAutoDoor(on) { autoDoor = !!on; try { localStorage.setItem('bc.autodoor', on ? '1' : '0'); } catch {} },
   },
   // Walk to Business City HQ; with enter, go in (optionally straight to a floor).
   goHQ(enter, floor) { closePanel(); teleportToBuilding(HQ_ID, false); if (enter) enterBuilding(HQ_ID, floor ? { floor } : null); },
@@ -187,25 +219,61 @@ const pins = cityPins({ onPlace(pick) {
 } });
 
 // ---------- World sync ----------
+const sites = new Map();          // bid -> construction site (world/construction.js)
+const phaseSites = new Map();     // phase number -> hoarded lots of a phase that is not open yet
+function clearSite(bid) { const st = sites.get(bid); if (st) { st.dispose(false); sites.delete(bid); } }
 function placeBuilding(sum, force) {
   const plot = plotById(sum.plotId);
   if (!plot) return;
-  const key = JSON.stringify(sum);
+  // the time left on a construction timer changes on every reload; it must not rebuild the HQ
+  const key = JSON.stringify({ ...sum, build: sum.build ? 1 : 0 });
   if (!force && buildingKey.get(sum.id) === key && buildingMeshes.has(sum.id)) return;
   const old = buildingMeshes.get(sum.id);
+  clearSite(sum.id);
   if (old) { scene.remove(old); disposeBuilding(old); }
   const g = makeBuilding(sum, plot, screens);
   scene.add(g);
   buildingMeshes.set(sum.id, g);
   buildingKey.set(sum.id, force ? '' : key);
   bColliders.set(sum.id, { x: plot.x, z: plot.z, hw: CITY.FOOT / 2, hd: CITY.FOOT / 2, h: g.userData.height + 3 });
+  if (sum.build && sum.build.left > 300) {
+    g.userData.building = true;
+    sites.set(sum.id, makeSite(scene, g, sum, plot, Date.now() + sum.build.left, sum.build.ms));
+  }
+}
+// Called every frame: move the cranes, raise the buildings, and finish the ones whose time is up.
+function updateSites(t) {
+  if (!sites.size) return;
+  const now = Date.now();
+  for (const [bid, st] of sites) {
+    if (!st.update(t, now, camera.position)) continue;
+    sites.delete(bid);
+    const sum = { ...st.sum, build: null };
+    const i = app.city.buildings.findIndex((b) => b.id === bid);
+    if (i >= 0) app.city.buildings[i] = { ...app.city.buildings[i], build: null };
+    st.dispose(false);
+    placeBuilding(sum, true);
+    buildingKey.set(bid, JSON.stringify({ ...sum, build: 0 }));
+    const g = buildingMeshes.get(bid);
+    if (g && g.position.distanceTo(player.position) < 220) burst(scene, new THREE.Vector3(g.position.x, g.userData.height + 2, g.position.z), 4);
+    const mine = app.me?.user?.buildingIds?.includes(bid);
+    if (watching === bid) { watching = null; if (siteCam) siteCam.until = performance.now() / 1000 + 3.2; }
+    toast(mine ? `${sum.name === 'Coming soon' ? 'Your HQ' : sum.name} is built. Walk up to the door to go in.` : `${sum.name === 'Coming soon' ? 'A new HQ' : sum.name} just finished building.`, mine ? 'good' : '', mine ? 5000 : 3000);
+  }
 }
 
 function syncWorld() {
   const live = new Set();
   for (const b of app.city.buildings) { placeBuilding(b); live.add(b.id); }
-  for (const [bid, g] of buildingMeshes) if (!live.has(bid)) { scene.remove(g); disposeBuilding(g); screens.release(bid); buildingMeshes.delete(bid); bColliders.delete(bid); buildingKey.delete(bid); }
+  for (const [bid, g] of buildingMeshes) if (!live.has(bid)) { clearSite(bid); scene.remove(g); disposeBuilding(g); screens.release(bid); buildingMeshes.delete(bid); bColliders.delete(bid); buildingKey.delete(bid); }
+  // Later plot phases stand behind hoardings until the city opens them.
+  const openPhase = app.city.phase?.open || 1;
+  for (const ph of PHASES) {
+    if (ph.n <= openPhase) { const st = phaseSites.get(ph.n); if (st) { st.dispose(); phaseSites.delete(ph.n); } continue; }
+    if (!phaseSites.has(ph.n)) phaseSites.set(ph.n, makePhaseSite(scene, plots.filter((p) => p.phase === ph.n && !app.city.plots[p.id]), ph, pickables));
+  }
   for (const p of plots) {
+    if (p.phase > openPhase) continue;
     const taken = !!app.city.plots[p.id];
     if (taken && plotMarkers.has(p.id)) {
       const m = plotMarkers.get(p.id);
@@ -216,7 +284,7 @@ function syncWorld() {
     if (!taken && !plotMarkers.has(p.id)) { const m = makePlotMarker(p); scene.add(m); plotMarkers.set(p.id, m); }
   }
   world.refreshVacant(plots.filter(p => plotMarkers.has(p.id)));
-  plotColliders = [...plotMarkers.values()].flatMap((m) => m.userData.colliders || []);
+  plotColliders = [...plotMarkers.values()].flatMap((m) => m.userData.colliders || []).concat([...phaseSites.values()].flatMap((st) => st.colliders));
   cameraBarriers = [...plotColliders, ...colliders];
   const obstacles = [...cameraBarriers, ...bColliders.values(), ...flightObstacles()];
   roofAt = skylineIndex(obstacles);
@@ -535,6 +603,24 @@ let camSpeed = 0;     // 0..1, smoothed speed for the chase camera
 let touchBrake = false;
 function updateCamera(dt) {
   if (shotCam) { camera.position.set(...shotCam.p); camera.lookAt(...shotCam.t); return; }
+  if (siteCam) {
+    const now = performance.now() / 1000;
+    if (interior || keys.size || drag || walkTo || joy.id !== null || speedNow > .05 || (siteCam.until && now > siteCam.until) || now - siteCam.t0 > 50) { siteCam = null; snapCamera = true; }
+    else {
+      const g = buildingMeshes.get(watching) || null, H = g ? g.userData.height : 30;
+      // high enough to clear street trees, lamps and the elevated metro, close enough to fill the frame
+      // when the elevated metro runs past the front of the plot, fly right above it and look down,
+      // so the viaduct stays out of the picture
+      const rail = siteCam.rail < 60, a = Math.sin((now - siteCam.t0) * 0.14) * 0.6;
+      const D = rail ? siteCam.rail / Math.cos(a) : 48 + H * 0.6;
+      const want = new THREE.Vector3(siteCam.x + Math.sin(a) * D, (rail ? 38 : 18) + H * 0.45, siteCam.z + siteCam.f * Math.cos(a) * D);
+      camera.position.lerp(want, siteCam.first ? 1 : 1 - Math.exp(-dt * 3));
+      siteCam.first = false;
+      if (Math.abs(camera.fov - 50) > .05) { camera.fov = 50; camera.near = .24; camera.updateProjectionMatrix(); }
+      camera.lookAt(siteCam.x, Math.min(4 + H * 0.3, 26), siteCam.z);
+      return;
+    }
+  }
   const t = player.position;
   // Frame both the storefront and the player on arrival. Ease into the normal
   // walking camera as soon as the visitor starts exploring.
@@ -549,7 +635,12 @@ function updateCamera(dt) {
   if (Math.abs(camera.fov - fov) > .05 || camera.near !== near) {
     camera.fov = fov; camera.near = near; camera.updateProjectionMatrix();
   }
-  const off = new THREE.Vector3(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch)).multiplyScalar((cam.dist + camSpeed * 4 + arrival * (camera.aspect < 1 ? 8 : 5.4)) * (mode() === 'jet' ? Math.max(1, 1.04 / camera.aspect) : 1));
+  // Below a shallow angle the camera stops orbiting lower and tilts up instead, so dragging up
+  // lets you look up at the towers (and the sky) instead of hitting a wall.
+  const floorPitch = mode() === 'jet' ? -0.2 : 0.06;
+  const orbit = Math.max(floorPitch, cam.pitch), tilt = Math.max(0, floorPitch - cam.pitch);
+  const reach = (cam.dist + camSpeed * 4 + arrival * (camera.aspect < 1 ? 8 : 5.4)) * (mode() === 'jet' ? Math.max(1, 1.04 / camera.aspect) : 1) * (1 - Math.min(0.35, tilt * 0.4));
+  const off = new THREE.Vector3(Math.sin(cam.yaw) * Math.cos(orbit), Math.sin(orbit), Math.cos(cam.yaw) * Math.cos(orbit)).multiplyScalar(reach);
   const want = new THREE.Vector3(t.x + off.x, Math.max(t.y + 0.8, t.y + lookH + off.y), t.z + off.z);
   // Keep the camera out of buildings: walk from the player toward the camera and stop before a wall.
   const from = new THREE.Vector3(t.x, t.y + lookH, t.z);
@@ -570,7 +661,66 @@ function updateCamera(dt) {
   }
   camera.position.lerp(want, snapCamera || reduced || mode() === 'jet' ? 1 : 1 - Math.exp(-dt * 12));
   snapCamera = false;
-  camera.lookAt(t.x, t.y + lookH, t.z);
+  const lift = tilt > 0 ? Math.tan(Math.min(1.25, tilt * 1.15)) * Math.hypot(camera.position.x - t.x, camera.position.z - t.z) : 0;
+  camera.lookAt(t.x, t.y + lookH + lift, t.z);
+}
+
+// ---------- Doors that open by themselves ----------
+// Walk up to an entrance (or roll up slowly in a car or on the scooter): the doors swing open
+// and you go straight in. No key to press. The door you just came out of stays shut for you
+// until you step away from it, so leaving never bounces you back inside.
+const doorRig = createDoorRig(scene);
+let autoDoor = (() => { try { return localStorage.getItem('bc.autodoor') !== '0'; } catch { return true; } })();
+let doorHold = null;   // { bid, x, z } the entrance you just left
+let entering = null;   // { bid, t } the short walk-in before the interior opens
+let doorDwell = 0;
+function startEntering(bid, name) {
+  if (entering) return;
+  entering = { bid, t: 0 };
+  walkTo = null; keys.clear();
+  const f = $('#doorFade');
+  f.querySelector('b').textContent = name;
+  f.hidden = false; requestAnimationFrame(() => f.classList.add('on'));
+}
+function updateDoors(dt) {
+  const px = player.position.x, pz = player.position.z, m = mode();
+  world.hq.animate?.(dt, px, pz);
+  doorRig.update(dt);
+  if (entering) {
+    doorRig.target(1);
+    if ((entering.t += dt) > 0.42) { const bid = entering.bid; entering = null; enterBuilding(bid).finally(() => { const f = $('#doorFade'); f.classList.remove('on'); setTimeout(() => { f.hidden = true; }, 320); }); }
+    return;
+  }
+  if (doorHold && Math.hypot(doorHold.x - px, doorHold.z - pz) > 7) doorHold = null;
+  if (m === 'jet' || paused || tour) { doorRig.hide(); return; }
+  const riding = m !== 'walk', slow = !riding || Math.abs(rides.state.v) < 3;
+  // startup HQs: the shared pair of doors moves to the nearest front door
+  let best = null, bd = 1e9;
+  for (const b of app.city.buildings) {
+    const p = plotById(b.plotId), g = buildingMeshes.get(b.id);
+    if (!p || !g || g.userData.building) continue;
+    const fz = p.z + p.facing * (g.userData.doorZ + 0.22);
+    const along = px - p.x, out = (pz - fz) * p.facing;
+    if (out < -0.5 || out > 12 || Math.abs(along) > 8) continue;
+    const d = Math.hypot(along, Math.max(0, out));
+    if (d < bd) { bd = d; best = { b, p, g, fz, along, out }; }
+  }
+  let target = null;
+  if (best) {
+    doorRig.place(best.b.id, best.p.x, KERB, best.fz, best.p.facing > 0 ? 0 : Math.PI, best.g.userData.solidFront);
+    doorRig.target(bd < 6 ? 1 : 0);
+    const zone = riding ? best.out < 4.6 && Math.abs(best.along) < 3.2 : best.out < 1.9 && Math.abs(best.along) < 1.75;
+    if (zone) target = { bid: best.b.id, name: best.b.name };
+  } else doorRig.hide();
+  // Business City HQ: four entrances
+  if (!target) for (const [i, d] of world.hq.doors.entries()) {
+    const nx = Math.sin(d.yaw), nz = Math.cos(d.yaw), rx = px - world.hq.x, rz = pz - world.hq.z;
+    const out = rx * nx + rz * nz, along = rx * nz - rz * nx;
+    const zone = riding ? out < 27 && out > 21 && Math.abs(along) < (i ? 4 : 7.5) : out < 24.8 && out > 21 && Math.abs(along) < (i ? 2.6 : 6.4);
+    if (zone) { target = { bid: HQ_ID, name: CITY_HQ.name }; break; }
+  }
+  if (!target || !autoDoor || !slow || (doorHold && doorHold.bid === target.bid) || panelOpen() || cityMap.open || !$('#modal').hidden) { doorDwell = 0; return; }
+  if ((doorDwell += dt) > (riding ? 0.45 : 0.05)) { doorDwell = 0; startEntering(target.bid, target.name); }
 }
 
 // ---------- Proximity prompt and district tracking ----------
@@ -658,6 +808,8 @@ function updateInteriorUrl(pid) {
 async function enterBuilding(bid, product, building) {
   let b;
   const hq = isHQ(bid);
+  const site = sites.get(bid);
+  if (site) return toast(`Still being built: it opens in ${Math.max(1, Math.ceil((site.end - Date.now()) / 1000))} s. Watch the crane!`, '', 3000);
   if (hq) b = hqSummary();
   else try { b = building?.id === bid ? building : await api.building(bid); } catch (e) { return toast(e.message, 'bad'); }
   if (!b) return;
@@ -726,6 +878,7 @@ function exitInterior() {
   $('#interiorHud').hidden = true; $('#minimap').hidden = false; $('#mapBtn').hidden = false;  $('#joy').hidden = !isTouch; $('#drive').hidden = false; $('#prompt').hidden = true; nearest = null;
   closePanel();
   if (doorOf(bid)) teleportToBuilding(bid, false);
+  doorHold = { bid, x: player.position.x, z: player.position.z };
   history.replaceState(null, '', location.pathname + location.search);
   resize();
 }
@@ -822,18 +975,57 @@ function pickAt(cx, cy) {
 
 const canvas = renderer.domElement;
 canvas.tabIndex = -1;
+// Looking around: drag anywhere (also across the name pins) to turn the camera in every direction.
+// Drag down to look down from above, drag up until the camera sits low and tilts up at the skyline.
+// Two fingers pinch to zoom on phones.
+const touches = new Map();
+let pinch = 0, pinPress = null, eatPinClick = false;
+const LOOK = { x: 0.0062, y: 0.0052 };
+function pitchRange() { return interior ? [-0.95, 1.3] : mode() === 'jet' ? [-0.7, 1.45] : [-0.95, 1.45]; }
+function lookBy(dx, dy) {
+  const k = isTouch ? 1.25 : 1;
+  if (interior) interior.view.look(-dx * LOOK.x * k, dy * LOOK.y * k);
+  else {
+    const [lo, hi] = pitchRange();
+    cam.yaw -= dx * LOOK.x * k;
+    cam.pitch = Math.max(lo, Math.min(hi, cam.pitch + dy * LOOK.y * k));
+  }
+  cam.lastDrag = clock.elapsedTime;
+}
+function zoomBy(f) {
+  if (interior) interior.view.zoom((1 - f) * 20);
+  else cam.dist = Math.max(mode() === 'jet' ? 20 : 3.5, Math.min(120, cam.dist * f));
+}
+function trackTouch(e) {
+  if (e.pointerType !== 'touch') return;
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
+}
+function pinchMove(e) {
+  if (e.pointerType !== 'touch' || !touches.has(e.pointerId)) return false;
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touches.size !== 2) return false;
+  const [a, b] = [...touches.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+  if (pinch > 0 && d > 0) zoomBy(pinch / d);
+  pinch = d;
+  if (drag) drag.moved = 99; // a pinch is never a tap
+  return true;
+}
+function endTouch(e) { touches.delete(e.pointerId); if (touches.size < 2) pinch = 0; }
 canvas.addEventListener('pointerdown', (e) => {
   if (!$('#moreMenu').hidden) { toggleMenu(false); return; }
   canvas.focus({preventScroll: true});
+  trackTouch(e);
+  if (drag && touches.size > 1) return; // second finger: pinch, keep the first finger's drag
   drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, id: e.pointerId, moved: 0 };
-  canvas.setPointerCapture(e.pointerId);
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (pinchMove(e)) return;
   if (drag && drag.id === e.pointerId) {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
-    if (interior) { interior.view.look(-dx * 0.006, dy * 0.004); cam.lastDrag = clock.elapsedTime; }
-    else { cam.yaw -= dx * 0.006; cam.pitch = Math.max(0.04, Math.min(1.3, cam.pitch + dy * 0.004)); cam.lastDrag = clock.elapsedTime; }
+    lookBy(dx, dy);
     return;
   }
   if (!isTouch) {
@@ -848,8 +1040,28 @@ canvas.addEventListener('pointermove', (e) => {
     tip.hidden = true;
   }
 });
+// A drag that starts on a name pin turns the camera too; only a still tap opens the pin.
+$('#pins').addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('.placePin')) return;
+  pinPress = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: 0 };
+  eatPinClick = false;
+});
+addEventListener('pointermove', (e) => {
+  if (!pinPress || pinPress.id !== e.pointerId) return;
+  const dx = e.clientX - pinPress.x, dy = e.clientY - pinPress.y;
+  pinPress.x = e.clientX; pinPress.y = e.clientY; pinPress.moved += Math.abs(dx) + Math.abs(dy);
+  if (pinPress.moved > 8) lookBy(dx, dy);
+});
+addEventListener('pointerup', (e) => { if (pinPress && pinPress.id === e.pointerId) { eatPinClick = pinPress.moved > 8; pinPress = null; } });
+addEventListener('pointercancel', (e) => { if (pinPress && pinPress.id === e.pointerId) pinPress = null; });
+$('#pins').addEventListener('click', (e) => { if (eatPinClick) { e.stopPropagation(); e.preventDefault(); eatPinClick = false; } }, true);
+canvas.addEventListener('pointercancel', (e) => { endTouch(e); if (drag && drag.id === e.pointerId) drag = null; });
+canvas.addEventListener('lostpointercapture', (e) => { if (drag && drag.id === e.pointerId && !touches.has(e.pointerId) && e.pointerType === 'touch') drag = null; });
 canvas.addEventListener('pointerup', (e) => {
+  const multi = touches.size > 1;
+  endTouch(e);
   if (!drag || drag.id !== e.pointerId) return;
+  if (multi) drag.moved = 99;
   const click = drag.moved < 8; drag = null;
   if (!click) return;
   const hit = pickAt(e.clientX, e.clientY);
@@ -864,7 +1076,7 @@ canvas.addEventListener('pointerup', (e) => {
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   if (interior) interior.view.zoom(-e.deltaY * 0.02 * 2);
-  else cam.dist = Math.max(mode() === 'jet' ? 20 : 3.5, Math.min(120, cam.dist * (1 + e.deltaY * 0.001)));
+  else zoomBy(1 + Math.max(-0.25, Math.min(0.25, e.deltaY * 0.001)));
 }, { passive: false });
 
 addEventListener('keydown', (e) => {
@@ -1000,7 +1212,7 @@ function renderHud() {
   $('#myHq').setAttribute('aria-label', mine ? 'Edit my headquarters' : 'Build HQ');
   $('#myHq span').textContent = mine ? 'My HQ' : 'Build HQ';
   $('#myHq .ic').outerHTML = icon(mine ? 'hq' : 'plus');
-  $('#plotsLeft').textContent = `${app.city.counts.available} plots open`;
+  $('#plotsLeft').textContent = app.city.counts.available ? `${app.city.counts.available} plots open` : 'All plots are taken. Join the waitlist for the next row.';
 }
 function renderQuestMini() { discovery.mini(); }
 function toggleMenu(on) {
@@ -1034,7 +1246,7 @@ function openService(panel) {
 }
 const nav = { directory: P.showDirectory, metro: P.showMetro, quests: P.showQuests, skyline: P.showSkyline,
   market: P.showMarket, pitch: P.showPitch, ledger: P.showLedger, deals: P.showDeals, jobs: P.showJobsBoard,
-  passport: P.showPassport, account: P.showAccount, rings: startRace, help };
+  passport: P.showPassport, account: P.showAccount, rings: startRace, help, waitlist: (a) => P.showWaitlist(a) };
 $$('[data-nav]').forEach((b) => b.onclick = () => { toggleMenu(false); nav[b.dataset.nav](app); });
 $('[data-t="time"]').onclick = toggleTime;
 $('[data-t="sound"]').onclick = () => app.settings.setSound(!engine.on);
@@ -1057,8 +1269,11 @@ document.addEventListener('fullscreenchange', () => {
 
 function claimNearest() {
   const px = player.position.x, pz = player.position.z;
-  const free = plots.filter((p) => !app.city.plots[p.id] && p.tier === 'standard').sort((a, b) => Math.hypot(a.x - px, a.z - pz) - Math.hypot(b.x - px, b.z - pz))[0];
-  if (!free) return toast('All standard plots are taken. Premium plots are still available.', 'bad');
+  const ph = app.city.phase || { open: 1 };
+  const early = Date.now() < (ph.priorityUntil || 0) && !app.me?.user?.waitlist; // a new row is waitlist-only for a while
+  const free = plots.filter((p) => !app.city.plots[p.id] && p.tier === 'standard' && p.phase <= ph.open && !(early && p.phase === ph.open && p.phase > 1))
+    .sort((a, b) => Math.hypot(a.x - px, a.z - pz) - Math.hypot(b.x - px, b.z - pz))[0];
+  if (!free) return P.showWaitlist(app); // sold out: join the queue for the next row
   teleport(free.x, free.z + free.facing * (CITY.PLOT / 2 + 3), free.facing > 0 ? 0 : Math.PI);
   P.showPlot(app, free.id);
 }
@@ -1136,6 +1351,8 @@ const tmp = new THREE.Vector3();
 function frame(stamp) {
   const elapsed = clock.getDelta();
   const dt = Math.min(.05, elapsed);
+  // The HQ Builder draws its own model full screen; the city waits behind it.
+  if (document.body.classList.contains('building')) { requestAnimationFrame(frame); return; }
   // On slow graphics devices avoid queuing identical WebGL frames under a
   // menu or a paused camera. Pointer and keyboard events always wake the view.
   if (stamp && !wake && !snapCamera && !drag && !keys.size && joy.id === null &&
@@ -1161,7 +1378,8 @@ function frame(stamp) {
     renderer.render(interior.view.scene, interior.view.camera);
   } else {
     if (!$('#modal').hidden || (document.activeElement && document.activeElement.closest('input,textarea,select'))) keys.clear();
-    updatePlayer(dt);
+    if (!entering) updatePlayer(dt); else speedNow = 0;
+    updateDoors(dt);
     updateCamera(dt);
     const night = updateDay(dt);
     world.update(dt, t, night);
@@ -1182,11 +1400,12 @@ function frame(stamp) {
     if (crate) collectCrate(crate, t);
     visitors.update(dt, camera.position);
     updateFx(dt);
+    updateSites(t);
     for (const g of buildingMeshes.values()) {
       const u = g.userData;
       const dist = tmp.copy(g.position).distanceTo(camera.position);
       u.podium.visible = dist < 122;
-      u.label.visible = dist < 115 && mode() !== 'jet';
+      u.label.visible = dist < 115 && mode() !== 'jet' && !u.building;
       u.label.material.opacity = Math.max(0, Math.min(1, (170 - dist) / 60));
       for (const a of u.anim) { if (a.spin) a.o.rotation.y += a.spin * dt; a.o.position.y = a.base + Math.sin(t * 2) * a.amp; }
     }

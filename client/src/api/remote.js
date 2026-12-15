@@ -62,8 +62,14 @@ export function createRemoteApi() {
     arrival: (bid) => post('/buildings/' + encodeURIComponent(bid) + '/arrival'),
     crowd: () => get('/crowd'),
     jobs: () => get('/jobs'),
-    race: (ms) => post('/race', { ms }),
-    raceBoard: () => get('/race'),
+    race: (ms, course) => post('/race', { ms, course }),
+    raceBoard: (course) => get('/race' + (course ? '?course=' + encodeURIComponent(course) : '')),
+    joinWaitlist: (d) => post('/waitlist', d),
+    leaveWaitlist: () => call('DELETE', '/waitlist'),
+    unlockCosmetic: (id) => post('/cosmetics/' + encodeURIComponent(id) + '/unlock'),
+    equipCosmetic: (id) => post('/cosmetics/' + encodeURIComponent(id) + '/equip'),
+    readNote: (id) => post('/notes/' + encodeURIComponent(id) + '/read'),
+    importSite: (url) => post('/import-site', { url }),
     verify: (bid) => post('/buildings/' + encodeURIComponent(bid) + '/verify'),
     async checkout(sku, target, extra = {}) {
       const order = await post('/checkout', { sku, target, ...extra });

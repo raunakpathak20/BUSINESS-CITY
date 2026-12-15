@@ -175,15 +175,18 @@ function buildLobby(inner, look, b, front, DEEP, R) {
     figure(k, 0.6, z0 + 0.35, 0, pick(['#111', accent]), pick(SK)); figure(k, -3, zc + 0.9, 2.8, pick(SH), pick(SK)); figure(k, 6.6, zc + 0.6, Math.PI, pick(SH), pick(SK));
   }
   // glass front with mullions and a door in the middle
-  for (let x = -w / 2; x <= w / 2 + 0.01; x += w / 8) k.box(0.1, GH - 0.3, 0.14, look.trim, { x, y: (GH - 0.3) / 2, z: front }, 'metal');
+  for (let x = -w / 2; x <= w / 2 + 0.01; x += w / 8) if (Math.abs(x) > 0.5) k.box(0.1, GH - 0.3, 0.14, look.trim, { x, y: (GH - 0.3) / 2, z: front }, 'metal');
+  for (const s of [-1, 1]) k.box(0.12, 2.8, 0.18, look.trim, { x: s * 1.66, y: 1.4, z: front }, 'metal'); // door jambs
   k.box(w, 0.14, 0.16, look.trim, { y: 0.07, z: front }, 'metal'); k.box(w, 0.2, 0.16, look.trim, { y: GH - 0.35, z: front }, 'metal');
   k.box(3.2, 0.1, 0.16, look.trim, { y: 2.8, z: front }, 'metal');
-  for (const s of [-1, 1]) k.box(0.05, 1.1, 0.05, '#c9ccd1', { x: s * 0.35, y: 1.1, z: front + 0.1 }, 'metal'); // door handles
+  // the doorway in the middle (x ±1.6, up to the 2.8 m transom) is left open for the swinging doors in doors.js
   const g = k.build({ shadow: false });
   g.children.forEach((m) => { m.receiveShadow = true; });
   inner.add(g);
   if (look.ground === 'showroom') { const car = vehicleModel('sedan', accent); car.position.set(0, 0.14, zc + 0.3); car.rotation.y = Math.PI / 2 + 0.5; car.traverse((o) => { o.userData.keep = true; }); inner.add(car); }
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, GH - 0.3), lobbyGlass()); glass.position.set(0, (GH - 0.3) / 2, front + 0.02); glass.renderOrder = 1; inner.add(glass);
+  const gm = lobbyGlass(), side = (w - 3.2) / 2, top = GH - 0.3 - 2.8;
+  for (const sx of [-1, 1]) { const g2 = new THREE.Mesh(new THREE.PlaneGeometry(side, GH - 0.3), gm); g2.position.set(sx * (1.6 + side / 2), (GH - 0.3) / 2, front + 0.02); g2.renderOrder = 1; inner.add(g2); }
+  const tr = new THREE.Mesh(new THREE.PlaneGeometry(3.2, top), gm); tr.position.set(0, 2.8 + top / 2, front + 0.02); tr.renderOrder = 1; inner.add(tr);
 }
 
 function streetFront(group, look, front, recessed) {
@@ -213,8 +216,6 @@ function streetFront(group, look, front, recessed) {
     for (const side of [-1,1]) {
       k.box(.19,3.2,.41,metal,{x:side*1.69,y:1.6,z:front+.16},'metal');
       k.box(.06,3.09,.07,brass,{x:side*1.63,y:1.55,z:front+.373},'metal');
-      k.cyl(.034,.034,1.22,8,brass,{x:side*.267,y:1.34,z:front+.23},'metal');
-      for (const y of [.79,1.89]) k.box(.04,.059,.18,brass,{x:side*.267,y,z:front+.146},'metal');
       for (const offset of [-.26,0,.26]) {
         k.box(.15,GH-.44,.21,oak,{x:side*(12.57+offset),y:GH/2,z:front+.14});
       }
@@ -642,7 +643,7 @@ export function makeBuilding(sum, plot, screens) {
 
   grp.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.userData.pick = { type: 'building', id: b.id }; pickables.push(o); } });
   if (screenMesh) screenMesh.castShadow = false;
-  grp.userData = { id: b.id, podium, label: lbl, anim, height: Math.max(H, top.y) + extra };
+  grp.userData = { id: b.id, podium, label: lbl, anim, height: Math.max(H, top.y) + extra, doorZ: front, solidFront: !recessed };
   return grp;
 }
 

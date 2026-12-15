@@ -2,17 +2,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../shared/engine.js';
-import { generatePlots, FREE_FLOORS, SQUARES, CITY_HQ, LANDMARKS, PASSPORT, hqService, PARK, WORLD_HALF, CITY, blockCenter, blockKind, areaAt } from '../shared/config.js';
+import { generatePlots, openPlots, FREE_FLOORS, SQUARES, CITY_HQ, LANDMARKS, PASSPORT, hqService, PARK, WORLD_HALF, CITY, blockCenter, blockKind, areaAt, RESIDENTS, STARTERS, TEMPLATES, CONSTRUCTION, COSMETICS, WAITLIST, plotById } from '../shared/config.js';
 import { seedDemo } from '../shared/seed.js';
 
 const T0 = Date.UTC(2026, 11, 14, 10);
 const DAY = 86400000;
 const fresh = () => { const db = E.emptyDB(); const a = E.createUser(db, { name: 'Asha', now: T0 }); const v = E.createUser(db, { name: 'Vik', now: T0 }); return { db, a, v }; };
-const std = () => generatePlots().filter((p) => p.tier === 'standard');
+const std = () => openPlots(1).filter((p) => p.tier === 'standard');
 
 test('144 plots: 104 standard and 40 premium, none on a garden square', () => {
-  const ps = generatePlots();
+  const ps = openPlots(1);
   assert.equal(ps.length, 144);
+  assert.deepEqual(generatePlots().slice(0, 144), ps, 'the founding plots come first');
   assert.equal(ps.filter((p) => p.tier === 'standard').length, 104);
   assert.equal(ps.filter((p) => p.tier === 'prime').length, 40);
   assert.equal(new Set(ps.map((p) => p.id)).size, 144);
@@ -31,7 +32,7 @@ test('144 plots: 104 standard and 40 premium, none on a garden square', () => {
 });
 
 test('plots facing a garden square are flagged, premium, and close to it', () => {
-  const ps = generatePlots();
+  const ps = openPlots(1);
   const near = ps.filter((p) => p.near);
   assert.equal(near.length, 32);
   for (const p of near) {
@@ -345,4 +346,132 @@ test('jobs board lists open roles across the city', () => {
   const jobs = E.jobsBoard(db, T0);
   assert.ok(jobs.length >= 2);
   assert.ok(jobs.some((j) => j.title === 'Platform Engineer' && j.name === 'ShipFast'));
+});
+
+// ---------- Plot phases and the waitlist ----------
+test('later phases: 48 more plots on the ring columns, locked until the owner opens them', () => {
+  const all = generatePlots();
+  assert.equal(all.length, 192);
+  const p2 = all.filter((p) => p.phase === 2), p3 = all.filter((p) => p.phase === 3);
+  assert.equal(p2.length, 24); assert.equal(p3.length, 24);
+  assert.ok(p2.every((p) => p.i === -1 && p.j >= 0 && p.j < CITY.N && p.tier === 'standard' && p.district));
+  assert.ok(p3.every((p) => p.i === CITY.N && p.j >= 0 && p.j < CITY.N));
+  assert.equal(new Set(all.map((p) => p.id)).size, 192);
+  const { db, a } = fresh();
+  assert.throws(() => E.claimPlot(db, a.id, p2[0].id, T0), (e) => e.code === 'locked');
+  const c = E.publicCity(db, T0);
+  assert.equal(c.counts.total, 144); assert.equal(c.counts.available, 144); assert.equal(c.counts.upcoming, 48);
+  assert.equal(c.phase.open, 1); assert.equal(c.phase.next.name, 'West Side Row');
+});
+
+test('waitlist: join once, priority for the first hours after a phase opens, then everyone', () => {
+  const { db, a, v } = fresh();
+  const w = E.createUser(db, { name: 'Wren', now: T0 });
+  const r1 = E.joinWaitlist(db, a.id, { district: 'A', note: 'AI tools' }, T0);
+  assert.equal(r1.position, 1); assert.equal(r1.phase, 2);
+  E.joinWaitlist(db, a.id, {}, T0 + 1); // joining again keeps the place
+  assert.equal(E.joinWaitlist(db, w.id, {}, T0 + 2).position, 2);
+  assert.equal(E.publicUser(db, a.id).waitlist.position, 1);
+  assert.throws(() => E.openPhase(db, 3, T0), (e) => e.code === 'bad_phase');
+  const o = E.openPhase(db, 2, T0 + DAY);
+  assert.equal(o.plots, 24); assert.equal(o.notified, 2);
+  assert.match(db.users[a.id].notes[0].text, /West Side Row is open/);
+  const west = generatePlots().filter((p) => p.phase === 2);
+  // v is not on the list: wait for the priority window
+  assert.throws(() => E.claimPlot(db, v.id, west[0].id, T0 + DAY + 1000), (e) => e.code === 'priority');
+  const b = E.claimPlot(db, a.id, west[0].id, T0 + DAY + 1000);
+  assert.ok(b.id);
+  assert.equal(E.publicUser(db, a.id).waitlist, null, 'a claimed plot takes you off the list');
+  E.claimPlot(db, v.id, west[1].id, T0 + DAY + WAITLIST.priorityHours * 3600000 + 1);
+  assert.equal(E.publicCity(db, T0 + 2 * DAY).counts.total, 168);
+  // someone who joins after the phase opened gets no priority for it
+  E.leaveWaitlist(db, w.id);
+  assert.equal(E.publicUser(db, w.id).waitlist, null);
+});
+
+// ---------- Construction ----------
+test('a new HQ, a new style or new floors build for 15 to 30 seconds', () => {
+  const { db, a } = fresh();
+  const b = E.claimPlot(db, a.id, std()[0].id, T0);
+  let s = E.publicCity(db, T0 + 1000).buildings[0];
+  assert.ok(s.build && s.build.left > 0 && s.build.ms >= CONSTRUCTION.base && s.build.ms <= CONSTRUCTION.max);
+  assert.equal(E.publicCity(db, T0 + CONSTRUCTION.max + 1).buildings[0].build, null, 'done after the build time');
+  const t1 = T0 + 60000;
+  E.updateBuilding(db, a.id, b.id, { name: 'Asha Labs', primary: '#123456' }, t1);
+  assert.equal(E.publicCity(db, t1 + 10).buildings[0].build, null, 'colours and names do not rebuild');
+  E.updateBuilding(db, a.id, b.id, { floors: 2 }, t1);
+  s = E.publicCity(db, t1 + 10).buildings[0];
+  assert.ok(s.build && s.build.ms === CONSTRUCTION.base + CONSTRUCTION.perFloor);
+  const other = TEMPLATES.find((t) => t.id !== b.template);
+  E.updateBuilding(db, a.id, b.id, { template: other.id }, t1 + 60000);
+  assert.ok(E.publicCity(db, t1 + 60010).buildings[0].build.ms <= CONSTRUCTION.max);
+});
+
+test('starter templates use only real styles and options', () => {
+  const { db, a } = fresh();
+  const b = E.claimPlot(db, a.id, std()[0].id, T0);
+  for (const st of STARTERS) {
+    const out = E.updateBuilding(db, a.id, b.id, { ...st.look }, T0 + 1);
+    for (const [k, v] of Object.entries(st.look)) assert.equal(out[k], v, `${st.id}.${k}`);
+  }
+});
+
+// ---------- Resident HQs ----------
+test('resident HQs: built ready on their plots, kept out of the founder count, claimable by the owner', () => {
+  const db = E.ensureResidents(E.emptyDB(), T0);
+  E.ensureResidents(db, T0 + 1); // idempotent
+  const res = Object.values(db.buildings).filter((b) => b.resident);
+  assert.equal(res.length, RESIDENTS.length);
+  for (const r of RESIDENTS) {
+    const b = res.find((x) => x.resident === r.key);
+    assert.equal(b.plotId, r.plot); assert.equal(b.name, r.name); assert.equal(b.floors, r.floors);
+    assert.ok(plotById(r.plot).tier === 'prime' && plotById(r.plot).facing === -1, 'faces Business City HQ');
+    assert.ok(E.allowedFloors(db, b, T0) >= r.floors);
+  }
+  const c = E.publicCity(db, T0);
+  assert.equal(c.counts.founders, 0); assert.equal(c.counts.taken, RESIDENTS.length);
+  assert.equal(c.buildings.find((b) => b.resident === 'listiq').build, null, 'no construction for residents');
+  assert.ok(res.find((b) => b.resident === 'listiq').logo.startsWith('data:image/webp'));
+  assert.equal(E.sweepInactive(db, T0 + 400 * DAY).length, 0, 'never released for inactivity');
+  const owner = E.createUser(db, { name: 'Owner', email: 'owner@example.com', now: T0 });
+  assert.equal(E.claimResidents(db, owner.id), RESIDENTS.length);
+  assert.equal(E.claimResidents(db, owner.id), 0);
+  const lq = res.find((b) => b.resident === 'listiq');
+  assert.equal(lq.ownerId, owner.id);
+  E.updateBuilding(db, owner.id, lq.id, { tagline: 'New line' }, T0 + 2);
+  assert.ok(E.publicUser(db, owner.id).buildingIds.includes(lq.id));
+  // the owner can still claim a free plot of their own
+  assert.ok(E.claimPlot(db, owner.id, std()[5].id, T0 + 3));
+});
+
+// ---------- Vehicle looks ----------
+test('vehicle looks: free ones equip, earned ones cost coins, paid ones need a purchase', () => {
+  const { db, a } = fresh();
+  const free = COSMETICS.find((c) => c.cost === 0 && c.kind === 'car');
+  assert.equal(E.equipCosmetic(db, a.id, free.id).equip.car, free.id);
+  const earned = COSMETICS.find((c) => c.coins);
+  assert.throws(() => E.unlockCosmetic(db, a.id, earned.id), (e) => e.code === 'coins');
+  db.users[a.id].coins = earned.coins + 5;
+  const r = E.unlockCosmetic(db, a.id, earned.id);
+  assert.equal(r.coins, 5); assert.equal(r.equip[earned.kind], earned.id);
+  const paid = COSMETICS.find((c) => c.sku);
+  assert.throws(() => E.unlockCosmetic(db, a.id, paid.id), (e) => e.code === 'paid');
+  assert.throws(() => E.equipCosmetic(db, a.id, paid.id), (e) => e.code === 'locked');
+  assert.throws(() => E.canPurchase(db, a.id, 'skinJet', paid.kind === 'jet' ? 'car-red' : paid.id, T0), (e) => e.code === 'not_found');
+  E.applyPurchase(db, a.id, paid.sku, paid.id, T0, { provider: 'demo' });
+  assert.ok(E.publicUser(db, a.id).cosmetics.includes(paid.id));
+  assert.throws(() => E.canPurchase(db, a.id, paid.sku, paid.id, T0), (e) => e.code === 'owned');
+});
+
+test('street and courier courses: weekly boards, courier coins capped per day', () => {
+  const { db, a, v } = fresh();
+  assert.throws(() => E.recordRace(db, a.id, 1000, T0, 'street'), (e) => e.code === 'bad_time');
+  assert.throws(() => E.recordRace(db, a.id, 40000, T0, 'nope'), (e) => e.code === 'bad_course');
+  E.recordRace(db, a.id, 60000, T0, 'street');
+  E.recordRace(db, v.id, 50000, T0, 'street');
+  assert.deepEqual(E.raceBoard(db, T0, 'street').map((r) => r.name), ['Vik', 'Asha']);
+  let coins = 0;
+  for (let k = 0; k < 7; k++) coins += E.recordRace(db, a.id, 30000 + k, T0, 'courier').coins;
+  assert.equal(coins, 5 * 20);
+  assert.equal(E.raceBoard(db, T0).length, 0, 'the Sky Rings board is separate');
 });

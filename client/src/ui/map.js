@@ -3,7 +3,7 @@
 // a you-are-here arrow with your heading, districts and street names, every HQ, the open plots,
 // Business City HQ, the garden squares, the park and the river, a scale bar and a north arrow. Click anything to see
 // what it is and travel there.
-import { CITY, CITY_HQ, WORLD_HALF, PARK, SQUARES, DISTRICTS, DISTRICT_MAP, LANDMARKS, blockKind, blockCenter, areaAt, districtAt } from '../../../shared/config.js';
+import { CITY, CITY_HQ, WORLD_HALF, PARK, SQUARES, DISTRICTS, DISTRICT_MAP, LANDMARKS, blockKind, blockCenter, areaAt, districtAt, PHASES } from '../../../shared/config.js';
 import { roads, colliders, EW, NS } from '../world/city.js';
 import { $, $$, h } from './dom.js';
 
@@ -100,9 +100,16 @@ export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, sh
     const me = app.me?.user.id;
     const half = CITY.PLOT / 2 - 1;
     // plots: open ones in green (premium in gold), taken ones in the HQ's colour
+    const openPhase = app.city.phase?.open || 1;
     if (layers.plots) for (const p of plots) {
       if (app.city.plots[p.id]) continue;
       const x = X(p.x - half), y = Y(p.z - half), w = 2 * half * s;
+      if (p.phase > openPhase) { // behind the hoarding until its phase opens
+        g.fillStyle = 'rgba(148,163,184,0.22)'; g.strokeStyle = '#8a97a6'; g.lineWidth = Math.max(1, s * 0.6);
+        g.setLineDash([3, 3]); g.fillRect(x, y, w, w); g.strokeRect(x + 0.5, y + 0.5, w - 1, w - 1); g.setLineDash([]);
+        if (full && s > 1.6) { g.fillStyle = '#5b6878'; g.font = `700 ${Math.min(13, 4.4 * s)}px Inter, sans-serif`; g.textAlign = 'center'; g.fillText('SOON', X(p.x), Y(p.z) + 4); }
+        continue;
+      }
       g.fillStyle = p.tier === 'prime' ? 'rgba(242,183,5,0.38)' : 'rgba(34,197,94,0.30)';
       g.strokeStyle = p.tier === 'prime' ? '#c99a1e' : '#16a34a'; g.lineWidth = Math.max(1, s * 0.8);
       g.fillRect(x, y, w, w); g.strokeRect(x + 0.5, y + 0.5, w - 1, w - 1);
@@ -354,6 +361,9 @@ export function createCityMap({ app, world, plots, getPlayer, travel, goPlot, sh
     } else if (t.kind === 'hq') {
       html = `<b>${h(t.b.name)}</b><span>${h(t.b.tagline || '')}</span><span>${h(areaAt(t.p.x, t.p.z).name)} · plot ${h(t.p.id.toUpperCase())}</span>`;
       actions = [['Open', () => { hide(); showHq(t.b.id); }], ['Go there', () => { hide(); app.goTo(t.b.id); }]];
+    } else if (t.kind === 'plot' && t.p.phase > (app.city.phase?.open || 1)) {
+      html = `<b>Plot ${h(t.p.id.toUpperCase())} · opens soon</b><span>Part of ${h(PHASES[t.p.phase - 1].name)}. The waitlist gets first pick.</span>`;
+      actions = [['Join the waitlist', () => { hide(); showPlot(t.p.id); }]];
     } else if (t.kind === 'plot') {
       const sq = t.p.near && SQUARES.find((a) => a.id === t.p.near);
       html = `<b>Plot ${h(t.p.id.toUpperCase())} · open</b><span>${t.p.tier === 'prime' ? 'Premium plot' : 'Free plot'} · 36 × 36 m · ${h(areaAt(t.p.x, t.p.z).name)}</span>${sq ? `<span>Faces ${h(sq.name)}</span>` : ''}`;

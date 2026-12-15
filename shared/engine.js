@@ -8,7 +8,9 @@ import {
   REFERRALS_FOR_BONUS_FLOOR, INACTIVE_WARN_DAYS, INACTIVE_RELEASE_DAYS, GRAND_OPENING_HOURS,
   BILLBOARD_SPOTS, MARKETPLACE_FEE_PCT, FACADES, WINDOWS, GROUNDS, SCREENS, SIGNS, CATEGORIES,
   DISTRICT_CATEGORY, SCREEN_AD_SLOTS, templateById, DROPS, PASSPORT, CROWD, RACE, LANDMARKS,
+  PHASES, WAITLIST, openPlots, RESIDENTS, buildTime, COSMETICS, cosmeticById, COURSES,
 } from './config.js';
+import { RESIDENT_LOGOS } from './residentLogos.js';
 
 import { productIndex, dailyTrail } from './discovery.js';
 
@@ -30,6 +32,7 @@ export function migrate(db) {
   db.screenAds ||= [];
   db.reports ||= [];
   db.dealClaims ||= {}; db.crowd ||= {}; db.crowdSettled ||= {}; db.races ||= {};
+  db.phase ||= 1; db.phaseAt ||= 0; db.waitlist ||= []; db.courses ||= {};
   for (const b of Object.values(db.buildings || {})) {
     if (!('deal' in b)) b.deal = null;
     const cat = CATEGORIES.find((c) => c.id === (b.category || DISTRICT_CATEGORY[b.district])) || CATEGORIES[0];
@@ -51,6 +54,7 @@ export function emptyDB() {
     listings: {}, inquiries: [], pitches: {}, votes: {}, feed: [], billboards: {}, purchases: [],
     redemptions: {}, reports: [], demo: false,
     dealClaims: {}, crowd: {}, crowdSettled: {}, races: {},
+    phase: 1, phaseAt: 0, waitlist: [], courses: {},
   };
 }
 
@@ -83,6 +87,7 @@ export function url(v) {
 function image(v) {
   if (v === null || v === '') return null;
   if (typeof v !== 'string') return undefined;
+  if (/^\/media\/[a-f0-9]{32}\.(png|jpg|webp)$/.test(v)) return v; // stored by the server (server/media.js)
   if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) fail('bad_image', 'Images must be PNG, JPEG or WebP.');
   if (v.length > LIMITS.image) fail('image_too_big', 'That image is too large. Use one under about 250 KB.');
   return v;
@@ -140,6 +145,10 @@ export function publicUser(db, uid) {
     id: u.id, name: u.name, coins: u.coins, streak: u.streak, plots: u.plots.slice(), refCode: u.refCode,
     refQualified: u.refQualified, bonusFloors: u.bonusFloors, avatar: u.avatar, createdAt: u.createdAt,
     buildingIds: Object.values(db.buildings).filter((b) => b.ownerId === uid && !b.archived).map((b) => b.id),
+    cosmetics: COSMETICS.filter((c) => c.cost === 0 || (u.cosmetics || []).includes(c.id)).map((c) => c.id),
+    equip: { ...(u.equip || {}) },
+    notes: (u.notes || []).slice(-5),
+    waitlist: waitlistStatus(db, uid),
   };
 }
 
@@ -194,13 +203,27 @@ export function claimPlot(db, uid, plotId, now) {
   const plot = plotById(plotId);
   if (!plot) fail('not_found', 'That plot does not exist.', 404);
   if (db.plots[plotId]) fail('taken', 'Someone already owns this plot. Pick another one.', 409);
+  checkPhase(db, uid, plot, now);
   const hasFree = Object.values(db.plots).some((p) => p.ownerId === uid && p.kind === 'free');
   if (hasFree) fail('one_free', 'Each founder gets one free plot. Extra plots are paid.', 402);
   return assignPlot(db, u, plot, 'free', 0, now);
 }
 
+// Plots of a phase that is not open yet cannot be claimed; for the first hours after a phase
+// opens, people who joined the waitlist before it opened go first.
+function checkPhase(db, uid, plot, now) {
+  const open = db.phase || 1;
+  if (plot.phase > open) fail('locked', `This plot opens with ${PHASES[plot.phase - 1].name}. Join the waitlist and you will get first pick.`, 409);
+  if (plot.phase > 1 && plot.phase === open && now < (db.phaseAt || 0) + WAITLIST.priorityHours * 3600000) {
+    const w = (db.waitlist || []).find((x) => x.uid === uid);
+    if (!w || w.at > db.phaseAt) fail('priority', `${PHASES[plot.phase - 1].name} opened to the waitlist first. It opens to everyone ${WAITLIST.priorityHours} hours after launch.`, 409);
+  }
+}
+
 function assignPlot(db, u, plot, kind, paidUntil, now) {
   const b = defaultBuilding(db, u.id, plot, now);
+  b.build = { at: now, ms: buildTime(1) };
+  db.waitlist = (db.waitlist || []).filter((w) => w.uid !== u.id || w.at > now);
   db.buildings[b.id] = b;
   db.plots[plot.id] = { ownerId: u.id, buildingId: b.id, kind, paidUntil, at: now };
   u.plots.push(plot.id);
@@ -238,6 +261,7 @@ export function updateBuilding(db, uid, bid, patch, now) {
   for (const k of Object.keys(patch)) if (!BUILDING_FIELDS.includes(k)) fail('bad_field', `Unknown field: ${k}`);
   if ('name' in patch) b.name = str(patch.name, LIMITS.name);
   if ('tagline' in patch) b.tagline = str(patch.tagline, LIMITS.tagline);
+  const before = { template: b.template, floors: b.floors };
   if ('template' in patch && TEMPLATES.some((t) => t.id === patch.template)) b.template = patch.template;
   if ('primary' in patch) b.primary = color(patch.primary, b.primary);
   if ('accent' in patch) b.accent = color(patch.accent, b.accent);
@@ -263,6 +287,11 @@ export function updateBuilding(db, uid, bid, patch, now) {
     const max = allowedFloors(db, b, now);
     if (n > max) fail('need_floors', `Your plan allows ${max} floors. Unlock more floors to go higher.`, 402);
     b.floors = n;
+  }
+  // A new style or new floors go up as a construction site for 15 to 30 seconds.
+  if (b.template !== before.template || b.floors > before.floors) {
+    const left = b.build ? b.build.at + b.build.ms - now : 0;
+    b.build = { at: now, ms: Math.max(left, buildTime(b.template !== before.template ? b.floors - 1 : b.floors - before.floors)) };
   }
   if ('website' in patch) b.website = url(patch.website);
   if ('logo' in patch) { const img = image(patch.logo); if (img !== undefined) b.logo = img; }
@@ -323,7 +352,14 @@ function summary(db, b, now) {
     featured: b.ent.featured > now, score: s.score, products: b.products.length, hiring: b.jobs.length > 0,
     rating: s.rating, reviews: s.reviews,
     deal: dealOn(b, now) ? { title: b.deal.title, free: b.deal.free } : null,
+    build: buildLeft(b, now), resident: b.resident || null,
   };
+}
+// Construction still to go, as { left, ms } in milliseconds, or null once the HQ stands.
+export function buildLeft(b, now) {
+  if (!b.build) return null;
+  const left = b.build.at + b.build.ms - now;
+  return left > 0 ? { left, ms: b.build.ms } : null;
 }
 const dealOn = (b, now) => !!(b.deal && b.deal.until > now && b.name && !b.archived);
 
@@ -340,13 +376,19 @@ export function publicCity(db, now) {
   }
   const screenAds = activeScreenAds(db, now);
   const drops = dailyDrops(db, now);
-  const taken = Object.keys(db.plots).length;
+  const open = openPlots(db.phase || 1), openIds = new Set(open.map((p) => p.id));
+  const taken = Object.keys(db.plots).filter((id) => openIds.has(id)).length;
+  const next = PHASES[db.phase || 1] || null;
   return {
     plots: Object.fromEntries(Object.entries(db.plots).map(([k, v]) => [k, { buildingId: v.buildingId, kind: v.kind }])),
     buildings, billboards, screenAds, drops,
     catalog: productIndex(Object.values(db.buildings)),
     trail: { day: dayKey(now), stops: dailyTrail(buildings, now).map(b => b.id) },
-    counts: { total: plots.length, taken, available: plots.length - taken, founders: Object.values(db.users).filter((u) => u.plots.length).length },
+    counts: { total: open.length, taken, available: open.length - taken, founders: Object.values(db.users).filter((u) => u.plots.length && !u.system).length, upcoming: plots.length - open.length },
+    phase: {
+      open: db.phase || 1, at: db.phaseAt || 0, priorityUntil: (db.phase || 1) > 1 ? (db.phaseAt || 0) + WAITLIST.priorityHours * 3600000 : 0,
+      next: next ? { n: next.n, name: next.name, blurb: next.blurb } : null, waitlist: (db.waitlist || []).length,
+    },
     demo: db.demo,
   };
 }
@@ -613,6 +655,11 @@ export function canPurchase(db, uid, sku, target, now) {
     if (!plot) fail('not_found', 'That plot does not exist.', 404);
     if (db.plots[target]) fail('taken', 'Someone already owns this plot.', 409);
     if (plot.tier !== s.tier) fail('tier', 'Wrong plot tier for this product.');
+    checkPhase(db, uid, plot, now);
+  } else if (s.kind === 'cosmetic') {
+    const c = cosmeticById(target);
+    if (!c || c.sku !== sku) fail('not_found', 'That look is not for sale.', 404);
+    if ((db.users[uid].cosmetics || []).includes(c.id)) fail('owned', 'You already own this look.', 409);
   } else {
     owned(db, uid, target);
     if (s.kind === 'billboard' && !BILLBOARD_SPOTS.some((x) => !db.billboards[x.id] || db.billboards[x.id].until < now)) fail('sold_out', 'All plaza billboards are booked this week.', 409);
@@ -629,6 +676,10 @@ export function applyPurchase(db, uid, sku, target, now, ref = {}) {
   if (s.kind === 'plot') {
     const b = assignPlot(db, u, plotById(target), 'paid', until, now);
     result = { buildingId: b.id };
+  } else if (s.kind === 'cosmetic') {
+    (u.cosmetics ||= []).push(target);
+    (u.equip ||= {})[cosmeticById(target).kind] = target;
+    result = { cosmetic: target };
   } else {
     const b = db.buildings[target];
     if (s.kind === 'floors') b.ent.floors.push({ n: s.n, until });
@@ -688,7 +739,7 @@ export function sweepInactive(db, now) {
       if (p.paidUntil < now - 7 * DAY) { release(db, pid, p, b); released.push(pid); } // 7-day grace
       continue;
     }
-    if (b.demo) continue;
+    if (b.demo || b.resident) continue;
     const idle = (now - b.lastActive) / DAY;
     if (idle > INACTIVE_RELEASE_DAYS) { release(db, pid, p, b); released.push(pid); }
     else if (idle > INACTIVE_WARN_DAYS && b.status !== 'dormant') b.status = 'dormant';
@@ -872,10 +923,13 @@ export function jobsBoard(db, now) {
 }
 
 // ---------- Sky Rings leaderboard ----------
-export function recordRace(db, uid, ms, now) {
+export function recordRace(db, uid, ms, now, course = 'rings') {
   const u = user(db, uid);
   const t = Math.round(Number(ms));
-  if (!(t >= RACE.minMs && t <= RACE.maxMs)) fail('bad_time', 'That lap time is not possible on this course.');
+  const C = COURSES[course];
+  if (!C) fail('bad_course', 'Unknown course.');
+  if (!(t >= C.minMs && t <= C.maxMs)) fail('bad_time', 'That lap time is not possible on this course.');
+  if (course !== 'rings') return recordCourse(db, u, C, t, now);
   const wk = weekKey(now);
   const board = ((db.races ||= {})[wk] ||= {});
   const prev = board[uid];
@@ -887,8 +941,135 @@ export function recordRace(db, uid, ms, now) {
   if (improved && rank === 1 && Object.keys(board).length > 1) pushFeed(db, 'race', `${u.name} set the fastest Sky Rings lap this week`, null, now);
   return { best: board[uid], improved, rank, completed: settleQuests(db, uid, now), stamps };
 }
-export function raceBoard(db, now) {
+// Street time trials and courier runs: a weekly board per course. A courier run also pays a
+// few coins, at most a few times a day, so it is worth doing but cannot be farmed.
+function recordCourse(db, u, C, t, now) {
+  const wk = weekKey(now);
+  const board = (((db.courses ||= {})[C.id] ||= {})[wk] ||= {});
+  const prev = board[u.id], improved = !prev || t < prev;
+  if (improved) board[u.id] = t;
+  let coins = 0;
+  if (C.coins) {
+    const d = uDay(db, u.id, now);
+    d.runs = (d.runs || 0) + 1;
+    if (d.runs <= 5) { coins = C.coins; u.coins += coins; }
+  }
+  const rank = Object.values(board).filter((x) => x < board[u.id]).length + 1;
+  if (improved && rank === 1 && Object.keys(board).length > 1) pushFeed(db, 'race', `${u.name} set the fastest ${C.name} this week`, null, now);
+  return { best: board[u.id], improved, rank, coins, course: C.id };
+}
+export function raceBoard(db, now, course = 'rings') {
+  if (course !== 'rings') {
+    const b = ((db.courses || {})[course] || {})[weekKey(now)] || {};
+    return Object.entries(b).filter(([uid]) => db.users[uid]).sort((a, c) => a[1] - c[1]).slice(0, 10).map(([uid, ms], i) => ({ rank: i + 1, name: db.users[uid].name, ms }));
+  }
   const board = (db.races || {})[weekKey(now)] || {};
   return Object.entries(board).filter(([uid]) => db.users[uid]).sort((a, b) => a[1] - b[1]).slice(0, 10)
     .map(([uid, ms], i) => ({ rank: i + 1, name: db.users[uid].name, ms }));
+}
+
+// ---------- Waitlist and plot phases ----------
+// When the open plots run out, founders join the waitlist for the next phase. When the city
+// owner opens that phase, everyone on the list gets a note and first pick for a while.
+export function waitlistStatus(db, uid) {
+  const list = db.waitlist || [];
+  const i = list.findIndex((w) => w.uid === uid);
+  if (i < 0) return null;
+  return { position: i + 1, total: list.length, at: list[i].at, district: list[i].district || '', phase: (db.phase || 1) + 1 };
+}
+export function joinWaitlist(db, uid, d = {}, now) {
+  const u = user(db, uid);
+  if (!PHASES[db.phase || 1]) fail('no_phase', 'Every plot phase is already open. Pick any open plot.');
+  db.waitlist ||= [];
+  let w = db.waitlist.find((x) => x.uid === uid);
+  if (!w) { w = { uid, at: now }; db.waitlist.push(w); pushFeed(db, 'waitlist', `${u.name} joined the waitlist for ${PHASES[db.phase || 1].name}`, null, now); }
+  w.district = DISTRICTS[d.district] ? d.district : '';
+  w.note = str(d.note, 140);
+  return waitlistStatus(db, uid);
+}
+export function leaveWaitlist(db, uid) {
+  db.waitlist = (db.waitlist || []).filter((w) => w.uid !== uid);
+  return true;
+}
+export function openPhase(db, n, now) {
+  const p = PHASES[Math.round(Number(n)) - 1];
+  if (!p || p.n <= (db.phase || 1)) fail('bad_phase', 'That phase is already open or does not exist.');
+  if (p.n !== (db.phase || 1) + 1) fail('bad_phase', 'Open the phases in order.');
+  db.phase = p.n; db.phaseAt = now;
+  const fresh = openPlots(p.n).filter((x) => x.phase === p.n).length;
+  for (const w of db.waitlist || []) {
+    const u = db.users[w.uid]; if (!u) continue;
+    (u.notes ||= []).push({ id: newId(db, 'n'), kind: 'phase', at: now, text: `${p.name} is open: ${fresh} new plots. You are on the waitlist, so you can claim one before everyone else for the next ${WAITLIST.priorityHours} hours.` });
+    if (u.notes.length > 20) u.notes.splice(0, u.notes.length - 20);
+  }
+  pushFeed(db, 'phase', `${p.name} opened: ${fresh} new plots`, null, now);
+  return { phase: p.n, plots: fresh, notified: (db.waitlist || []).length };
+}
+export function waitlistExport(db) {
+  return (db.waitlist || []).map((w, i) => ({ position: i + 1, name: db.users[w.uid]?.name || '', email: db.users[w.uid]?.email || '', district: w.district || '', note: w.note || '', at: w.at }));
+}
+
+// ---------- Resident HQs ----------
+// The city owner's own companies (config RESIDENTS), built ready on their plots and owned by a
+// system account until the owner claims them (claimResidents, on the server by email).
+export function ensureResidents(db, now) {
+  let sys = Object.values(db.users).find((u) => u.system);
+  for (const r of RESIDENTS) {
+    if (Object.values(db.buildings).some((b) => b.resident === r.key && !b.archived)) continue;
+    if (db.plots[r.plot]) continue; // someone already built there
+    if (!sys) { sys = createUser(db, { name: 'Business City', now }); sys.system = true; }
+    const plot = plotById(r.plot);
+    const b = defaultBuilding(db, sys.id, plot, now);
+    db.buildings[b.id] = b;
+    db.plots[plot.id] = { ownerId: sys.id, buildingId: b.id, kind: 'resident', paidUntil: 0, at: now };
+    sys.plots.push(plot.id);
+    const { key, plot: _p, products, ...look } = r;
+    Object.assign(b, look, { resident: key, logo: RESIDENT_LOGOS[key] || null, openedAt: now, lastActive: now });
+    b.screenMsg = cleanScreenMsg(r.screenMsg); b.roofSign = cleanRoofSign(r.roofSign);
+    b.products = products.map((x, i) => ({ id: `${key}${i + 1}`, url: r.website, image: null, badge: '', ...x }));
+    b.ent.floors.push({ n: Math.max(0, r.floors - FREE_FLOORS), until: Date.UTC(2100, 0, 1) });
+  }
+  return db;
+}
+// Give the resident HQs to the city owner's account (on the server: the account whose email is
+// RESIDENT_OWNER_EMAIL). Safe to call on every sign-in.
+export function claimResidents(db, uid) {
+  const u = user(db, uid);
+  let n = 0;
+  for (const b of Object.values(db.buildings)) {
+    if (!b.resident || b.archived || b.ownerId === uid || !db.users[b.ownerId]?.system) continue;
+    const old = db.users[b.ownerId];
+    old.plots = old.plots.filter((x) => x !== b.plotId);
+    b.ownerId = uid; u.plots.push(b.plotId);
+    if (db.plots[b.plotId]) db.plots[b.plotId].ownerId = uid;
+    n++;
+  }
+  return n;
+}
+
+// ---------- Vehicle looks ----------
+export function unlockCosmetic(db, uid, id) {
+  const u = user(db, uid);
+  const c = cosmeticById(id);
+  if (!c) fail('not_found', 'Unknown look.', 404);
+  u.cosmetics ||= [];
+  if (c.cost === 0 || u.cosmetics.includes(id)) return equipCosmetic(db, uid, id);
+  if (!c.coins) fail('paid', 'This look is bought, not earned.', 402);
+  if (u.coins < c.coins) fail('coins', `You need ${c.coins} coins. Earn coins from daily visits, crates, quests and courier runs.`, 402);
+  u.coins -= c.coins;
+  u.cosmetics.push(id);
+  return equipCosmetic(db, uid, id);
+}
+export function equipCosmetic(db, uid, id) {
+  const u = user(db, uid);
+  const c = cosmeticById(id);
+  if (!c) fail('not_found', 'Unknown look.', 404);
+  if (c.cost !== 0 && !(u.cosmetics || []).includes(id)) fail('locked', 'Unlock this look first.', 402);
+  (u.equip ||= {})[c.kind] = id;
+  return { equip: { ...u.equip }, coins: u.coins, cosmetics: publicUser(db, uid).cosmetics };
+}
+export function readNote(db, uid, id) {
+  const u = user(db, uid);
+  u.notes = (u.notes || []).filter((x) => x.id !== id);
+  return true;
 }

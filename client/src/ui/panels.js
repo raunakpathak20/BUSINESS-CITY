@@ -1,7 +1,8 @@
 // Every panel and dialog in the city. Each one is planned around one job for one person
 // (see docs/FEATURE_PLAYBOOK.md); comments name the behavioural principle a choice relies on.
-import { DISTRICTS, SKUS, TEMPLATES, ROOFS, STATUSES, CATEGORIES, FACADES, WINDOWS, GROUNDS, SCREENS, SIGNS, templateById, MAX_FLOORS, FREE_FLOORS, LIMITS, MARKETPLACE_FEE_PCT, plotById, REFERRALS_FOR_BONUS_FLOOR, SQUARES, CITY_HQ, CITY } from '../../../shared/config.js';
+import { DISTRICTS, SKUS, TEMPLATES, ROOFS, STATUSES, CATEGORIES, FACADES, WINDOWS, GROUNDS, SCREENS, SIGNS, templateById, MAX_FLOORS, FREE_FLOORS, LIMITS, MARKETPLACE_FEE_PCT, plotById, REFERRALS_FOR_BONUS_FLOOR, SQUARES, CITY_HQ, CITY, PHASES, WAITLIST, openPlots } from '../../../shared/config.js';
 import { wordmarkCanvas } from '../world/cityhq.js';
+import { showBuilder } from './builder.js';
 import { $, $$, h, inr, inrShort, ago, stars, openPanel, closePanel, modal, toast, bars, readImage, copy } from './dom.js';
 
 const statusChip = (s) => s && s !== 'open' && STATUSES[s] ? `<span class="chip" style="--c:${STATUSES[s].color}">${h(STATUSES[s].label)}</span>` : '';
@@ -47,6 +48,10 @@ export function showPlot(app, plotId) {
   if (!p) return;
   const owner = app.city.plots[plotId];
   if (owner) return showBuildingCard(app, owner.buildingId);
+  const ph = app.city.phase || { open: 1 };
+  if (p.phase > ph.open) return showWaitlist(app, p);
+  // a new phase opens to its waitlist first for WAITLIST.priorityHours
+  const early = p.phase > 1 && Date.now() < (ph.priorityUntil || 0) && !app.me?.user?.waitlist;
   const d = DISTRICTS[p.district];
   const hasFree = app.me && app.myBuildings().some((b) => app.city.plots[b.plotId]?.kind === 'free');
   const sku = p.tier === 'prime' ? SKUS.plotPrime : SKUS.plotStd;
@@ -63,16 +68,72 @@ export function showPlot(app, plotId) {
     ${!hasFree && p.tier !== 'prime' ? `<div class="offer"><div><b class="big">Free</b><span>Your first plot. One per founder.</span></div><button class="btn primary" id="claim">Claim this plot</button></div>` : ''}
     ${!hasFree && p.tier === 'prime' ? `<p class="muted">Your free plot can be any standard plot. Premium plots, facing Founders Square or a garden square, are paid.</p>` : ''}
     <div class="offer"><div><b class="big">${inr(sku.price)}</b><span>${h(sku.label)} · ${h(sku.note)}</span></div><button class="btn ${hasFree || p.tier === 'prime' ? 'primary' : ''}" id="buy">Get this plot</button></div>
+    ${early ? `<p class="note">${h(PHASES[p.phase - 1].name)} opened to its waitlist first. Everyone else can claim here from ${new Date(ph.priorityUntil).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.</p>` : ''}
     <p class="fine">${app.city.counts.available} of ${app.city.counts.total} plots are still open.</p>`, (root) => {
     $('#claim', root)?.addEventListener('click', async () => {
       if (!(await needUser(app, 'Sign in to claim your free plot'))) return;
-      try { const bid = await app.api.claim(plotId); await app.reload(); closePanel(); app.celebrate(bid); showEditor(app, bid, 'look', true); }
+      try { const bid = await app.api.claim(plotId); await app.reload(); closePanel(); app.celebrate(bid); showBuilder(app, bid, { fresh: true }); }
       catch (e) { err(e); }
     });
     $('#buy', root).addEventListener('click', async () => {
       if (!(await needUser(app, 'Sign in to get this plot'))) return;
       const r = await checkout(app, sku.id, plotId);
-      if (r && r.buildingId) { await app.reload(); closePanel(); app.celebrate(r.buildingId); showEditor(app, r.buildingId, 'look', true); }
+      if (r && r.buildingId) { await app.reload(); closePanel(); app.celebrate(r.buildingId); showBuilder(app, r.buildingId, { fresh: true }); }
+    });
+  });
+}
+
+// ---------- Waitlist ----------
+// When every plot is taken (or a plot belongs to a phase that is not open yet), founders join a
+// first-come queue. Opening a phase notifies everyone on it, and they get first pick for
+// WAITLIST.priorityHours before it opens to everyone. Real numbers only: no fake scarcity.
+export function showWaitlist(app, plot = null) {
+  const ph = app.city.phase || { open: 1, next: null, waitlist: 0 };
+  const next = plot ? PHASES[plot.phase - 1] : ph.next;
+  const me = app.me?.user?.waitlist || null;
+  const counts = app.city.counts;
+  const stdLeft = openPlots(ph.open).filter((x) => x.tier === 'standard' && !app.city.plots[x.id]).length;
+  const upcoming = next ? counts.upcoming : 0;
+  const local = app.api.mode === 'local';
+  if (!next) return openPanel('Plots', `<p class="muted">Every phase of the city is open. ${counts.available ? `${counts.available} plots are still free to claim.` : 'All plots are taken right now; plots come back when an HQ is sold or released.'}</p>`);
+  openPanel(me ? 'You are on the waitlist' : 'Get the next plots first', `
+    <div class="hero wl" style="--c:#16324a"><b>${h(next.name)}</b><span>${h(next.blurb)}${upcoming ? ` · ${upcoming} plots in the next phases` : ''}</span></div>
+    ${plot ? `<p class="muted">Plot ${h(plot.id.toUpperCase())} is behind the hoarding: it opens with ${h(next.name)}.</p>` : `<p class="muted">${counts.available ? `${counts.available} plots are open right now${stdLeft ? '' : ', all of them premium'}. ` : 'Every open plot is taken. '}The next plots open in phases, and the waitlist gets first pick.</p>`}
+    ${me ? `
+      <div class="wlPos"><b>#${me.position}</b><span>of ${me.total} on the waitlist</span></div>
+      <ul class="facts">
+        <li><span>Joined</span><b>${h(ago(me.at))}</b></li>
+        <li><span>Opens next</span><b>${h(next.name)}</b></li>
+        <li><span>Your head start</span><b>${WAITLIST.priorityHours} hours before everyone else</b></li>
+      </ul>
+      <p class="fine">When it opens you get a note here in the city. Claim any plot in the new row in your first ${WAITLIST.priorityHours} hours; your place does not expire.</p>
+      <div class="form"><label>Preferred district<select id="wl_d"><option value="">Any</option>${Object.values(DISTRICTS).map((d) => `<option value="${d.id}" ${me.district === d.id ? 'selected' : ''}>${h(d.name)}</option>`).join('')}</select></label></div>
+      <div class="row"><button class="btn" id="wl_save">Update</button><button class="btn ghost" id="wl_leave">Leave the waitlist</button></div>`
+    : `
+      <ol class="steps">
+        <li><b>Join now</b> · free, one place per founder.</li>
+        <li><b>We open ${h(next.name)}</b> · you get a note in the city.</li>
+        <li><b>First pick for ${WAITLIST.priorityHours} hours</b> · then the row opens to everyone.</li>
+      </ol>
+      <div class="form">
+        <label>Preferred district<select id="wl_d"><option value="">Any</option>${Object.values(DISTRICTS).map((d) => `<option value="${d.id}">${h(d.name)}</option>`).join('')}</select></label>
+        <label>What will you build? <span class="muted">(optional)</span><input id="wl_n" maxlength="140" placeholder="e.g. A D2C chai brand from Pune"></label>
+      </div>
+      <button class="btn primary wide" id="wl_join">Join the waitlist</button>
+      <p class="fine">${ph.waitlist ? `${ph.waitlist} founder${ph.waitlist === 1 ? ' is' : 's are'} on it now.` : 'Be the first on it.'} We only use this to tell you when plots open.</p>`}
+    ${counts.available ? `<button class="btn ghost" id="wl_open">See the ${counts.available} open plot${counts.available === 1 ? '' : 's'}</button>` : ''}
+    ${local ? `<div class="demoBox"><b>Demo only</b><span>On the live city the owner opens a phase from the admin API. Here you can try it.</span><button class="btn small" id="wl_demo">Open ${h(next.name)} now</button></div>` : ''}`, (root) => {
+    $('#wl_join', root)?.addEventListener('click', async () => {
+      if (!(await needUser(app, 'Sign in to join the waitlist'))) return;
+      try { const r = await app.api.joinWaitlist({ district: $('#wl_d', root).value, note: $('#wl_n', root).value }); await app.refreshMe(); toast(`You are #${r.position} on the waitlist.`, 'good'); showWaitlist(app, plot); }
+      catch (e) { err(e); }
+    });
+    $('#wl_save', root)?.addEventListener('click', async () => { try { await app.api.joinWaitlist({ district: $('#wl_d', root).value }); await app.refreshMe(); toast('Saved.', 'good'); } catch (e) { err(e); } });
+    $('#wl_leave', root)?.addEventListener('click', async () => { try { await app.api.leaveWaitlist(); await app.refreshMe(); toast('You left the waitlist.'); showWaitlist(app, plot); } catch (e) { err(e); } });
+    $('#wl_open', root)?.addEventListener('click', () => { closePanel(); app.openService('map'); });
+    $('#wl_demo', root)?.addEventListener('click', async () => {
+      try { const r = await app.api.demoOpenPhase(); await app.reload(); closePanel(); toast(`${PHASES[r.phase - 1].name} is open: ${r.plots} new plots. The hoardings are down.`, 'good', 6000); }
+      catch (e) { err(e); }
     });
   });
 }
@@ -205,7 +266,7 @@ export async function checkout(app, skuId, target, extra = {}) {
 }
 
 // ---------- Editor ----------
-const TABS = [['look', 'Look'], ['signs', 'Screen & billboard'], ['board', 'Board & story'], ['products', 'Products'], ['team', 'Team & jobs'], ['perk', 'Perk & deal'], ['grow', 'Grow'], ['stats', 'Analytics']];
+const TABS = [['look', 'Design'], ['signs', 'Screen & billboard'], ['board', 'Board & story'], ['products', 'Products'], ['team', 'Team & jobs'], ['perk', 'Perk & deal'], ['grow', 'Grow'], ['stats', 'Analytics']];
 
 export async function showEditor(app, bid, tab = 'look', fresh = false) {
   let b; try { b = await app.api.building(bid); } catch (e) { return err(e); }
@@ -227,38 +288,29 @@ export async function showEditor(app, bid, tab = 'look', fresh = false) {
     ${['stats', 'grow'].includes(tab) ? '' : '<div class="savebar"><button class="btn primary" id="save">Save changes</button><button class="btn" id="enterMine">Walk inside</button></div>'}`, mount, { wide: true, onClose: () => { if (dirty) app.preview(bid, null); } });
 
   function tabHtml() {
-    if (tab === 'look') return `
+    if (tab === 'look') {
+      const tpl = templateById(draft.template);
+      return `
+      <div class="studioCard" style="--a:${h(draft.accent)};--p:${h(draft.primary)}">
+        <div class="studioArt" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div><b>HQ Builder</b><span>${h(tpl.name)} · ${draft.floors} floor${draft.floors > 1 ? 's' : ''}. Pick a template, colours, roof and height on a live 3D model, then watch it being built.</span>
+        <button class="btn primary" id="openBuilder">Open the HQ Builder</button></div>
+      </div>
       <div class="form">
         <label>HQ name<input id="f_name" maxlength="${LIMITS.name}" value="${h(draft.name)}" placeholder="e.g. Chai Republic"></label>
         <label>Tagline<input id="f_tagline" maxlength="${LIMITS.tagline}" value="${h(draft.tagline)}" placeholder="What you do, in one line"></label>
         <label>Website<input id="f_website" maxlength="${LIMITS.url}" value="${h(draft.website)}" placeholder="https://yourstartup.com"></label>
+        <label>Status board<select id="f_status">${Object.entries(STATUSES).filter(([k]) => !['dormant', 'forsale'].includes(k)).map(([k, v]) => `<option value="${k}" ${draft.status === k ? 'selected' : ''}>${v.label}</option>`).join('')}${draft.status === 'forsale' ? '<option value="forsale" selected>For sale</option>' : ''}</select></label>
       </div>
-      <h3>Your business</h3>
-      <p class="muted">Pick what you do and we suggest a building that fits it. Then make it yours: every option below changes the HQ live on the street.</p>
-      <div class="form"><label>Business type<select id="f_cat">${CATEGORIES.map((c) => `<option value="${c.id}" ${draft.category === c.id ? 'selected' : ''}>${c.name}</option>`).join('')}</select></label></div>
-      <h3>Architecture</h3>
-      <div class="cards">${TEMPLATES.map((t) => `<button class="tcard ${draft.template === t.id ? 'on' : ''}" data-tpl="${t.id}" style="--a:${t.primary};--b:${t.accent}" title="${h(t.blurb)}"><i></i>${t.name}<small>${h(t.blurb)}</small></button>`).join('')}</div>
+      <div class="row"><img class="logo" id="logoPrev" alt="" src="${draft.logo ? h(draft.logo) : app.initialsLogo(draft.name || '?', draft.accent)}"><label class="btn">Upload logo<input type="file" id="f_logo" accept="image/png,image/jpeg,image/webp" hidden></label>${draft.logo ? '<button class="btn ghost" id="rmLogo">Remove</button>' : ''}</div>
+      <details class="more"><summary>Fine-tune materials</summary>
       <div class="form two">
         <label>Facade material<select id="f_facade">${FACADES.map((x) => `<option value="${x.id}" ${draft.facade === x.id ? 'selected' : ''}>${x.name}</option>`).join('')}</select></label>
         <label>Windows<select id="f_windows">${WINDOWS.map((x) => `<option value="${x.id}" ${draft.windows === x.id ? 'selected' : ''}>${x.name}</option>`).join('')}</select></label>
-        <label>Ground floor<select id="f_ground">${GROUNDS.map((x) => `<option value="${x.id}" ${draft.ground === x.id ? 'selected' : ''}>${x.name}</option>`).join('')}</select></label>
-        <label>Roof<select id="f_roof">${ROOFS.map((r) => `<option value="${r.id}" ${draft.roof === r.id ? 'selected' : ''}>${r.name}</option>`).join('')}</select></label>
-        <label>Name sign<select id="f_sign">${SIGNS.map((x) => `<option value="${x.id}" ${draft.sign === x.id ? 'selected' : ''}>${x.name}</option>`).join('')}</select></label>
-        <label>LED screen<select id="f_screen">${SCREENS.map((x) => `<option value="${x.id}" ${draft.screen === x.id ? 'selected' : ''}>${x.name}</option>`).join('')}</select></label>
-      </div>
-      <h3>Colours</h3>
-      <div class="form two">
-        <label>Main colour<input type="color" id="f_primary" value="${h(draft.primary)}"></label>
-        <label>Accent colour<input type="color" id="f_accent" value="${h(draft.accent)}"></label>
         <label>Window frames &amp; trim<input type="color" id="f_trim" value="${h(draft.trim)}"></label>
         <label>Night glow<input type="color" id="f_glow" value="${h(draft.glow)}"></label>
-        <label>Status board<select id="f_status">${Object.entries(STATUSES).filter(([k]) => !['dormant', 'forsale'].includes(k)).map(([k, v]) => `<option value="${k}" ${draft.status === k ? 'selected' : ''}>${v.label}</option>`).join('')}${draft.status === 'forsale' ? '<option value="forsale" selected>For sale</option>' : ''}</select></label>
-      </div>
-      <h3>Floors <span class="muted">${draft.floors} of ${b.allowedFloors} unlocked</span></h3>
-      <input type="range" id="f_floors" min="1" max="${MAX_FLOORS}" value="${draft.floors}" aria-label="Floors">
-      <p class="fine" id="floorHint">${FREE_FLOORS} floors are free forever. Taller buildings are seen from further away and hold more products.</p>
-      <h3>Logo</h3>
-      <div class="row"><img class="logo" id="logoPrev" alt="" src="${draft.logo ? h(draft.logo) : app.initialsLogo(draft.name || '?', draft.accent)}"><label class="btn">Upload logo<input type="file" id="f_logo" accept="image/png,image/jpeg,image/webp" hidden></label>${draft.logo ? '<button class="btn ghost" id="rmLogo">Remove</button>' : ''}</div>`;
+      </div></details>`;
+    }
     if (tab === 'signs') return `
       <h3>LED screen on your HQ</h3>
       <p class="muted">Choose what your building's screen shows. "My own message" keeps your words on it all the time; the other modes mix in the city's ads and announcements.</p>
@@ -412,12 +464,17 @@ export async function showEditor(app, bid, tab = 'look', fresh = false) {
       const wasOpen = !!b.openedAt;
       try {
         b = await app.api.save(bid, draft); dirty = false; await app.reload();
+        if (app.city.buildings.find((x) => x.id === bid)?.build) { closePanel(); app.watchBuild(bid, !wasOpen); return; }
         if (!wasOpen && b.openedAt) { app.celebrate(bid, true); toast('Grand opening! Your HQ is live on the street.', 'good', 5000); }
         else toast('Saved. Your HQ is updated for every visitor.', 'good');
         fresh = false; render();
       } catch (e) { err(e); }
     });
     $('#enterMine', root)?.addEventListener('click', () => { if (dirty) return toast('Save your changes first.', 'bad'); closePanel(); app.enterBuilding(bid); });
+    $('#openBuilder', root)?.addEventListener('click', () => {
+      if (dirty) return toast('Save or close your changes first.', 'bad');
+      closePanel(); showBuilder(app, bid, { onDone: null });
+    });
     if (tab === 'grow') mountGrow(app, b, root, () => showEditor(app, bid, 'grow'));
     if (tab === 'stats') mountStats(app, b, root);
   }
@@ -810,11 +867,13 @@ export function showControls(app, mode = 'walk', touch = false) {
       <label class="check"><input type="checkbox" id="setSound" ${s.sound() ? 'checked' : ''}> Engine sound</label>
       <label class="check"><input type="checkbox" id="setHd" ${s.hd() ? 'checked' : ''}> HD graphics (turn off on a slow device)</label>
       <label class="check"><input type="checkbox" id="setNight" ${s.night() ? 'checked' : ''}> Night</label>
+      <label class="check"><input type="checkbox" id="setDoor" ${s.autoDoor() ? 'checked' : ''}> Doors open by themselves: walk up to an entrance to go in (E works too)</label>
     </section>`, (root) => {
     $('#setAssist', root).onchange = (e) => s.setAssist(e.target.checked);
     $('#setSound', root).onchange = (e) => s.setSound(e.target.checked);
     $('#setHd', root).onchange = (e) => s.setHd(e.target.checked);
     $('#setNight', root).onchange = (e) => s.setNight(e.target.checked);
+    $('#setDoor', root).onchange = (e) => s.setAutoDoor(e.target.checked);
   });
 }
 

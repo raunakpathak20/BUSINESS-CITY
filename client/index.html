@@ -7,6 +7,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e1b26'/%3E%3Cpath fill='%2365efbf' d='M4 13 10 9v18l-6-3zm9-6 6-4v24h-6zm9 5 6 3v9l-6 3z'/%3E%3C/svg%3E">
 <meta name="claude:search" content="Business City is an open-world 3D city where startups and brands build their own headquarters on free plots. Visitors walk the streets, enter buildings, browse product showrooms with direct links, earn coins on quests and vote in weekly pitch battles. Founders customise their HQ, unlock extra floors, rent billboards and list their startup for sale at the Auction House. It resembles a virtual trade-fair or metaverse business district.">
 <meta name="description" content="An open-world 3D city where startups build their HQ, showcase products and meet customers, investors and buyers.">
+<meta name="theme-color" content="#0e1b26">
+<!--SOCIAL-->
 <!--STYLES-->
 <!--MODE-->
 </head>
@@ -55,6 +57,7 @@
     <button data-nav="pitch"><i data-icon="pitch"></i>Pitch Battle</button>
     <button data-nav="ledger"><i data-icon="ledger"></i>City Ledger</button>
     <button data-nav="rings"><i data-icon="race"></i>Sky Rings</button>
+    <button data-nav="waitlist"><i data-icon="waitlist"></i>Plot waitlist</button>
     <button data-nav="help"><i data-icon="settings"></i>Controls & settings</button>
     <button data-nav="account" class="compact"><i data-icon="user"></i>Account</button>
   </div>
@@ -94,6 +97,7 @@
         <li><i class="lg you"></i>You (arrow shows where you face)</li>
         <li><i class="lg open"></i>Open plot, free</li>
         <li><i class="lg prime"></i>Open plot, premium</li>
+        <li><i class="lg soon"></i>Opens soon (join the waitlist)</li>
         <li><i class="lg hq"></i>Startup HQ</li>
         <li><i class="lg mine"></i>Your HQ</li>
         <li><i class="lg cityhq"></i>Business City HQ</li>
@@ -120,6 +124,7 @@
 </div>
 <span id="plotsLeft" class="sr"></span>
 <button id="prompt" hidden></button>
+<div id="doorFade" hidden aria-live="polite"><span>Entering</span><b></b></div>
 <div id="drive" aria-label="Walk, ride, drive or fly"></div>
 <div id="raceHud" hidden aria-live="polite"></div>
 <div id="hover" hidden></div>

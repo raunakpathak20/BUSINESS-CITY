@@ -70,16 +70,27 @@ export const hqService = (id) => CITY_HQ.floors.flatMap((f) => f.services.map((s
 // Harbour Row: the first ring row on the south side (opposite Founders Park) is plots too, not towers.
 // 8 blocks × 4 = 32 more plots, so the city has 104 standard and 40 premium plots (144).
 export const isHarbourRow = (i, j) => j === CITY.N && i >= -1 && i <= CITY.N;
+// Later plot phases: the first ring column west of the core (phase 2) and east of it (phase 3).
+// Their lots stand ready behind site hoardings and open when the city owner opens the phase
+// (POST /api/admin/phase). People on the waitlist get first pick for WAITLIST.priorityHours.
+export const PHASES = [
+  { n: 1, name: 'Founding plots', blurb: 'The core districts and Harbour Row' },
+  { n: 2, name: 'West Side Row', blurb: '24 plots on the six blocks west of the core' },
+  { n: 3, name: 'East Side Row', blurb: '24 plots on the six blocks east of the core' },
+];
+export const WAITLIST = { priorityHours: 48 };
+export const plotPhase = (i, j) => (j >= 0 && j < CITY.N && (i === -1 || i === CITY.N) ? (i === -1 ? 2 : 3) : 1);
 // The district a plot block belongs to. Harbour Row extends the districts just north of it.
 export function districtAt(i, j) {
   if (i >= 0 && j >= 0 && i < CITY.N && j < CITY.N) return DISTRICT_MAP[j][i];
   if (isHarbourRow(i, j)) return DISTRICT_MAP[CITY.N - 1][Math.max(0, Math.min(CITY.N - 1, i))];
+  if (plotPhase(i, j) > 1) return DISTRICT_MAP[j][i < 0 ? 0 : CITY.N - 1];
   return null;
 }
 export function blockKind(i, j) {
   const core = i >= 0 && j >= 0 && i < CITY.N && j < CITY.N;
   if (core) return DISTRICT_MAP[j][i] === 'P' ? 'plaza' : squareAt(i, j) ? 'square' : 'plots';
-  if (isHarbourRow(i, j)) return 'plots';
+  if (isHarbourRow(i, j) || plotPhase(i, j) > 1) return 'plots';
   if (i < -CITY.RING || j < -CITY.RING || i >= CITY.N + CITY.RING || j >= CITY.N + CITY.RING) return 'outside';
   return inPark(i, j) ? 'park' : 'fabric';
 }
@@ -169,14 +180,104 @@ export function generatePlots() {
           tier: near || facesPlaza(i, j, sx, sz) ? 'prime' : 'standard',
           facing: sz, // the building front faces the road on this z side
           near: near ? near.id : null, // faces a garden square
+          phase: plotPhase(i, j),
         });
       });
     }
   }
-  _plots = out;
-  return out;
+  // phase 1 first, so the founding plots keep their order
+  _plots = out.filter((p) => p.phase === 1).concat(out.filter((p) => p.phase > 1));
+  return _plots;
 }
 export const plotById = (id) => generatePlots().find((p) => p.id === id);
+// The plots of every phase opened so far.
+export const openPlots = (phase = 1) => generatePlots().filter((p) => p.phase <= phase);
+
+// Resident HQs: the city owner's own companies, built on the two premium plots that face
+// Business City HQ's main entrance. They belong to a system account until the owner signs in
+// with RESIDENT_OWNER_EMAIL on the server (see docs/GO_LIVE.md). Text comes from their websites.
+export const RESIDENTS = [
+  {
+    key: 'listiq', plot: 'p241', name: 'ListIQ', tagline: 'From product photo to live listing.',
+    website: 'https://listiq.in', template: 'spire', category: 'ai', primary: '#eeeaff', accent: '#7c3aed', glow: '#dccbff', trim: '#1e1640',
+    facade: 'glass', windows: 'ribbon', ground: 'lobby', roof: 'antenna', sign: 'crown', screen: 'own', floors: 6,
+    story: 'ListIQ writes SEO-optimised product listings for Indian online sellers on Amazon, Flipkart, Meesho, Shopify and Myntra, from a product photo and a few details. Amazon listings go straight to Seller Central through the official SP-API; for Flipkart and Meesho a Chrome extension fills the listing form and uploads the images, and the seller reviews and submits.',
+    board: { headline: 'From product photo to live listing', announcement: 'Every new account gets 5 free credits. One credit makes one listing.', metrics: [] },
+    screenMsg: { title: 'ListIQ', text: 'AI product listings for Amazon, Flipkart, Meesho, Shopify and Myntra', bg: '#141a3a', fg: '#ffffff' },
+    roofSign: { on: true, text: 'ListIQ', sub: 'AI listings for Indian sellers', bg: '#141a3a', fg: '#ffffff', logo: true },
+    products: [
+      { name: 'AI listings', desc: 'Title, bullets, description, keywords and attributes that follow each marketplace\'s limits.', price: 'From ₹199/mo', badge: 'Core', floor: 1 },
+      { name: 'AI product images', desc: 'Background removal and lifestyle shots from your own product photos.', price: 'Included', floor: 2 },
+      { name: 'AI product videos', desc: 'Short product videos made from the same photos.', price: 'Included', floor: 2 },
+      { name: 'Bulk from CSV', desc: 'Hundreds of SKUs in one job.', price: 'All plans', floor: 3 },
+      { name: 'SEO score', desc: 'A score with suggestions, and regenerate any part of a listing.', price: 'Included', floor: 3 },
+      { name: 'Competitor analysis', desc: 'Compare your listing with a competitor\'s product page.', price: 'Included', floor: 4 },
+      { name: 'Growth plan', desc: '200 credits a month, bulk CSV up to 75 rows per file.', price: '₹499/mo', badge: 'Popular', floor: 1 },
+      { name: 'Free seller tools', desc: 'Marketplace fee, GST, HSN code, barcode, invoice and keyword tools.', price: 'Free', floor: 1 },
+    ],
+  },
+  {
+    key: 'fynxiq', plot: 'p340', name: 'FynxIQ', tagline: 'Visit fynxiq.com to see what we are building.',
+    website: 'https://fynxiq.com', template: 'glass', category: 'tech', primary: '#dfe8ef', accent: '#0f9d8a', glow: '#c9fff1', trim: '#14212b',
+    facade: 'glass', windows: 'curtain', ground: 'lobby', roof: 'helipad', sign: 'blade', screen: 'own', floors: 7,
+    story: 'FynxIQ\'s headquarters on Founders Square, opposite the main entrance of Business City HQ. Visit fynxiq.com to learn more.',
+    board: { headline: 'Welcome to FynxIQ', announcement: 'Visit fynxiq.com', metrics: [] },
+    screenMsg: { title: 'FynxIQ', text: 'fynxiq.com', bg: '#0f2a2a', fg: '#ffffff' },
+    roofSign: { on: true, text: 'FynxIQ', sub: 'fynxiq.com', bg: '#0f2a2a', fg: '#ffffff', logo: false },
+    products: [],
+  },
+];
+
+// Starter templates in the HQ builder: one tap gives a finished look for a kind of business
+// (style, colours, ground floor, roof, signs and board text), which the founder can then tweak.
+export const STARTERS = [
+  { id: 'ai', name: 'AI Lab', blurb: 'Glass spire with LED rings', look: { template: 'spire', category: 'ai', primary: '#e6ecff', accent: '#6d5efc', trim: '#1d1f3a', glow: '#cfd8ff', facade: 'glass', windows: 'ribbon', ground: 'lobby', roof: 'antenna', sign: 'crown', screen: 'own' }, headline: 'Meet our AI', },
+  { id: 'saas', name: 'SaaS Company', blurb: 'Stacked tech campus with terraces', look: { template: 'neo', category: 'tech', primary: '#eef2f6', accent: '#2f6bff', trim: '#1f2933', glow: '#ffe0a8', facade: 'metal', windows: 'ribbon', ground: 'lobby', roof: 'solar', sign: 'crown', screen: 'own' }, headline: 'Try it free' },
+  { id: 'fintech', name: 'Fintech', blurb: 'Stone podium, gold trim, glass tower', look: { template: 'bank', category: 'finance', primary: '#ebe5d9', accent: '#c9a227', trim: '#2b2b2b', glow: '#ffd98a', facade: 'stone', windows: 'grid', ground: 'lobby', roof: 'helipad', sign: 'crown', screen: 'network' }, headline: 'Money, made simple' },
+  { id: 'd2c', name: 'D2C Brand Store', blurb: 'Flagship shop with big windows', look: { template: 'retro', category: 'fashion', primary: '#f7f3ec', accent: '#ee6c3b', trim: '#262626', glow: '#ffd9a0', facade: 'concrete', windows: 'grid', ground: 'shop', roof: 'logo', sign: 'blade', screen: 'own' }, headline: 'New drop is live' },
+  { id: 'cafe', name: 'Café & Food', blurb: 'Brick loft with outdoor seating', look: { template: 'brick', category: 'food', primary: '#a84b35', accent: '#f1e3c8', trim: '#2a1d17', glow: '#ffcf8a', facade: 'brick', windows: 'grid', ground: 'cafe', roof: 'garden', sign: 'fascia', screen: 'own' }, headline: 'Fresh today' },
+  { id: 'agency', name: 'Agency & Studio', blurb: 'Saw-tooth studio with a mural wall', look: { template: 'studio', category: 'creator', primary: '#c26a4a', accent: '#f2b705', trim: '#1f1f1f', glow: '#ffe08a', facade: 'brick', windows: 'grid', ground: 'studio', roof: 'none', sign: 'blade', screen: 'own' }, headline: 'Selected work' },
+  { id: 'gaming', name: 'Gaming & Media', blurb: 'Neon arcade with a giant screen', look: { template: 'arcade', category: 'gaming', primary: '#22222b', accent: '#e0399a', trim: '#0d0d12', glow: '#ff8ad8', facade: 'metal', windows: 'ribbon', ground: 'showroom', roof: 'antenna', sign: 'blade', screen: 'own' }, headline: 'Play now' },
+  { id: 'health', name: 'Health & Wellness', blurb: 'Clean white cube with a green stripe', look: { template: 'cube', category: 'health', primary: '#f4f8f6', accent: '#00a37a', trim: '#22302b', glow: '#d6fff0', facade: 'concrete', windows: 'ribbon', ground: 'lobby', roof: 'solar', sign: 'fascia', screen: 'own' }, headline: 'Feel better' },
+  { id: 'edu', name: 'Education', blurb: 'Heritage stone with arched windows', look: { template: 'stone', category: 'education', primary: '#e3d6bd', accent: '#2f6bff', trim: '#3b2f22', glow: '#ffe2a6', facade: 'stone', windows: 'arched', ground: 'lobby', roof: 'watertower', sign: 'fascia', screen: 'network' }, headline: 'Learn with us' },
+  { id: 'climate', name: 'Climate & Agri', blurb: 'Timber terraces with planting', look: { template: 'eco', category: 'climate', primary: '#d8c3a5', accent: '#3a7d44', trim: '#2c2a24', glow: '#fff0c2', facade: 'wood', windows: 'grid', ground: 'lobby', roof: 'solar', sign: 'fascia', screen: 'own' }, headline: 'For the planet' },
+  { id: 'realestate', name: 'Real Estate', blurb: 'Corporate glass tower with a helipad', look: { template: 'glass', category: 'realestate', primary: '#86a9c6', accent: '#1f3b57', trim: '#1a2530', glow: '#ffe6b0', facade: 'glass', windows: 'curtain', ground: 'lobby', roof: 'helipad', sign: 'crown', screen: 'network' }, headline: 'Find your space' },
+  { id: 'vc', name: 'Investor / VC', blurb: 'Dark finance house with a spire', look: { template: 'bank', category: 'investor', primary: '#2d2d30', accent: '#c9a227', trim: '#111111', glow: '#ffd98a', facade: 'stone', windows: 'grid', ground: 'lobby', roof: 'spire', sign: 'crown', screen: 'own' }, headline: 'Pitch us' },
+];
+export const starterById = (id) => STARTERS.find((s) => s.id === id) || null;
+
+// Construction: a new HQ, a new style or new floors take CONSTRUCTION ms to build, shown in the
+// city as a site with a crane. Nothing is locked meanwhile; the building simply appears as it goes up.
+export const CONSTRUCTION = { base: 15000, perFloor: 2500, max: 30000 };
+export const buildTime = (newFloors) => Math.min(CONSTRUCTION.max, CONSTRUCTION.base + Math.max(0, newFloors) * CONSTRUCTION.perFloor);
+
+// Vehicle and jet looks. Some are earned with coins (from play), some are paid; all are cosmetic
+// and permanent once owned. Nothing is random and nothing changes how fast anything goes.
+export const COSMETICS = [
+  { id: 'car-red', kind: 'car', name: 'City Red', color: '#b3202a', cost: 0 },
+  { id: 'car-white', kind: 'car', name: 'Pearl White', color: '#eceff1', cost: 0 },
+  { id: 'car-black', kind: 'car', name: 'Midnight', color: '#14171b', coins: 150 },
+  { id: 'car-mint', kind: 'car', name: 'Founders Mint', color: '#3fd6a6', coins: 300 },
+  { id: 'car-saffron', kind: 'car', name: 'Saffron Pearl', color: '#f29a1f', sku: 'skinCar' },
+  { id: 'car-chrome', kind: 'car', name: 'Liquid Chrome', color: '#c9d1d8', metal: true, sku: 'skinCar' },
+  { id: 'bike-blue', kind: 'bike', name: 'Harbour Blue', color: '#1877ce', cost: 0 },
+  { id: 'bike-yellow', kind: 'bike', name: 'Taxi Yellow', color: '#f2c200', coins: 100 },
+  { id: 'bike-pink', kind: 'bike', name: 'Neon Pink', color: '#e0399a', sku: 'skinBike' },
+  { id: 'jet-white', kind: 'jet', name: 'Executive White', color: '#f3f4f6', cost: 0 },
+  { id: 'jet-gold', kind: 'jet', name: 'Skyline Gold', color: '#c9a227', coins: 400 },
+  { id: 'jet-midnight', kind: 'jet', name: 'Midnight Ops', color: '#1b2430', sku: 'skinJet' },
+  { id: 'trail-white', kind: 'trail', name: 'White trails', color: '#ffffff', cost: 0 },
+  { id: 'trail-tricolour', kind: 'trail', name: 'Tricolour trails', color: '#ff9933', colors: ['#ff9933', '#ffffff', '#138808'], sku: 'skinTrail' },
+  { id: 'trail-mint', kind: 'trail', name: 'Mint trails', color: '#46f0c0', coins: 250 },
+];
+export const cosmeticById = (id) => COSMETICS.find((c) => c.id === id) || null;
+
+// Street and sky time trials. Each course has its own weekly leaderboard.
+export const COURSES = {
+  rings: { id: 'rings', name: 'Sky Rings', mode: 'jet', minMs: 15000, maxMs: 30 * 60000 },
+  street: { id: 'street', name: 'Downtown Sprint', mode: 'car', minMs: 25000, maxMs: 15 * 60000 },
+  courier: { id: 'courier', name: 'Courier Run', mode: 'bike', minMs: 12000, maxMs: 10 * 60000, coins: 20 },
+};
 
 // Plaza landmarks. The x and z values sit inside the 2x2 plaza blocks.
 export const LANDMARKS = [
@@ -212,6 +313,11 @@ export const SKUS = {
   screenAd: { id: 'screenAd', kind: 'screen', days: 7, price: 1999, label: 'City screen ad', note: '7 days on every LED screen in the city' },
   // Sponsored location, after Pokémon GO's cost-per-visit model: a coin crate appears at your door every day.
   drop: { id: 'drop', kind: 'drop', days: 7, price: 999, label: 'Daily coin drop at your door', note: '7 days · visitors walk to your HQ to collect it' },
+  // Cosmetics: one-time, yours for good, saved on your account (target = the cosmetic id).
+  skinCar: { id: 'skinCar', kind: 'cosmetic', price: 99, label: 'Car paint', note: 'yours for good' },
+  skinBike: { id: 'skinBike', kind: 'cosmetic', price: 49, label: 'Scooter paint', note: 'yours for good' },
+  skinJet: { id: 'skinJet', kind: 'cosmetic', price: 149, label: 'Jet livery', note: 'yours for good' },
+  skinTrail: { id: 'skinTrail', kind: 'cosmetic', price: 79, label: 'Jet smoke trails', note: 'yours for good' },
 };
 export const SCREEN_AD_SLOTS = 10;
 export const MARKETPLACE_FEE_PCT = 3;

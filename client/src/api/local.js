@@ -6,12 +6,12 @@ const KEY = 'bc.db.v5', UKEY = 'bc.uid.v5'; // v5: no sample startups, 144 open 
 
 // The demo city starts empty: every plot is open and no sample startups are added. `demo` stays on,
 // because no money moves in the browser demo and the UI says so.
-function freshCity() { const db = E.emptyDB(); db.demo = true; return db; }
+function freshCity() { const db = E.emptyDB(); db.demo = true; return E.ensureResidents(db, Date.now()); }
 
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) { const db = JSON.parse(raw); if (db && db.v === 2) return E.migrate(db); }
+    if (raw) { const db = JSON.parse(raw); if (db && db.v === 2) return E.ensureResidents(E.migrate(db), Date.now()); }
   } catch {}
   return freshCity();
 }
@@ -70,8 +70,18 @@ export function createLocalApi() {
     arrival: (bid) => run(() => E.recordArrival(db, uid, bid, now())),
     crowd: () => Promise.resolve(E.crowdBoard(db, now())),
     jobs: () => Promise.resolve(E.jobsBoard(db, now())),
-    race: (ms) => run(() => E.recordRace(db, need(), ms, now())),
-    raceBoard: () => Promise.resolve(E.raceBoard(db, now())),
+    race: (ms, course) => run(() => E.recordRace(db, need(), ms, now(), course)),
+    raceBoard: (course) => Promise.resolve(E.raceBoard(db, now(), course)),
+    // Waitlist, plot phases, vehicle looks and notes
+    joinWaitlist: (d) => run(() => E.joinWaitlist(db, need(), d, now())),
+    leaveWaitlist: () => run(() => E.leaveWaitlist(db, need())),
+    unlockCosmetic: (id) => run(() => E.unlockCosmetic(db, need(), id)),
+    equipCosmetic: (id) => run(() => E.equipCosmetic(db, need(), id)),
+    readNote: (id) => run(() => E.readNote(db, need(), id)),
+    // Demo only: in the live city the owner opens a phase with POST /api/admin/phase.
+    demoOpenPhase: () => run(() => E.openPhase(db, (db.phase || 1) + 1, now())),
+    // Website import needs the server (it fetches the page); the demo has none.
+    async importSite() { throw new E.AppError('server', 'Importing from a website needs the live server. Fill in the details by hand for now.'); },
     // Demo checkout: validates the purchase with the real rules, then asks the UI to confirm.
     // No money moves in demo mode, and the UI says so plainly.
     async checkout(sku, target, extra = {}) {

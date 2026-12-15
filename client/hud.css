@@ -333,3 +333,11 @@ body:has(#panel:not([hidden])) #pins, body:has(#moreMenu:not([hidden])) #flightC
   #joy { left: var(--edge) }
   #drive { bottom: var(--edge) }
 }
+
+/* The short walk-in when the doors open by themselves (main.js startEntering) */
+#doorFade { position: fixed; inset: 0; z-index: 9; display: grid; place-content: center; gap: 6px; text-align: center; pointer-events: none;
+  background: radial-gradient(circle at 50% 55%, #fffaf0 0%, #f4efe4 45%, #e9e3d6 100%); opacity: 0; transition: opacity .32s ease; color: #152230 }
+#doorFade.on { opacity: 1 }
+#doorFade span { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: #5b6772 }
+#doorFade b { font-size: 26px; font-weight: 720; letter-spacing: -.02em }
+@media (prefers-reduced-motion: reduce) { #doorFade { transition: none } }

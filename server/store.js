@@ -17,7 +17,7 @@ export function openStore(dir, { seed = false } = {}) {
   db.orders ||= {};
   db.reports ||= [];
 
-  let timer = null, dirty = false;
+  let timer = null, dirty = false, version = 0;
   const flush = () => {
     timer = null;
     if (!dirty) return;
@@ -29,7 +29,8 @@ export function openStore(dir, { seed = false } = {}) {
     const bk = join(dir, 'backups', `db-${day}.json`);
     if (!existsSync(bk)) copyFileSync(file, bk);
   };
-  const save = () => { dirty = true; if (!timer) timer = setTimeout(flush, 500); };
+  // Writes are batched: one write at most every 1.5 s however busy the city is.
+  const save = () => { dirty = true; version++; if (!timer) timer = setTimeout(flush, 1500); };
   save();
-  return { db, save, flush };
+  return { db, save, flush, version: () => version };
 }

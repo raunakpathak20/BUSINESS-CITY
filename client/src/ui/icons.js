@@ -10,6 +10,7 @@ import {
   HeartPulse, Podcast, Wallet, Zap, Maximize, Minimize, Send, Info, Gift, Mouse,
   Star, ChartNoAxesCombined, ScrollText, Gavel, CircleHelp, Coins, Flag, Menu,
   CornerDownLeft, Navigation, Layers, Target, Globe, Copy, Tag, RotateCcw,
+  Hourglass, Package, Timer, Palette, Construction, Flame,
 } from 'lucide';
 
 const icons = {
@@ -29,6 +30,7 @@ const icons = {
   ledger: ScrollText, market: Gavel, help: CircleHelp, coins: Coins, pitch: Flag,
   menu: Menu, enter: CornerDownLeft, navigation: Navigation, floors: Layers,
   race: Target, globe: Globe, copy: Copy, tag: Tag, reset: RotateCcw,
+  waitlist: Hourglass, parcel: Package, timer: Timer, garage: Palette, build: Construction, boost: Flame,
 };
 
 const cache = new Map();

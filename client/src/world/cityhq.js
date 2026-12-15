@@ -140,8 +140,10 @@ export function buildCityHQ(scene, { colliders, kerb, addTrees, pickables, scree
 
   // Entrances: a big canopy and a revolving door on the south (main) side, smaller ones elsewhere.
   // Door glass is clear (one shared transparent mesh), so you see into the lobby.
-  const doors = [], clear = [];
+  const doors = [], clear = [], sliders = [];
   const pane = (geo, x, y, z, ry = 0) => clear.push(geo.rotateY(ry).translate(cx + x, y0 + y, cz + z));
+  const doorGlass = new THREE.MeshStandardMaterial({ color: 0xcfe6ee, transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false });
+  let revolve = null;
   for (const [nx, nz, main] of [[0, 1, true], [0, -1, false], [1, 0, false], [-1, 0, false]]) {
     const ry = Math.atan2(nx, nz);
     const P = (a, b) => ({ x: nx * b + nz * a, z: nz * b - nx * a }); // a = along the face, b = outward
@@ -155,7 +157,9 @@ export function buildCityHQ(scene, { colliders, kerb, addTrees, pickables, scree
     if (main) {
       // revolving door: a clear drum, four glass wings on a steel post, a steel canopy ring
       pane(new THREE.CylinderGeometry(1.9, 1.9, 3.1, 32, 1, true), dp.x, 0.3 + 1.55, dp.z);
-      for (const a of [Math.PI / 4, -Math.PI / 4]) pane(new THREE.BoxGeometry(3.7, 2.9, 0.04), dp.x, 0.3 + 1.5, dp.z, a);
+      // the wings turn slowly all the time, faster when someone walks up (see animate)
+      revolve = new THREE.Mesh(mergeGeometries([Math.PI / 4, -Math.PI / 4].map((a) => new THREE.BoxGeometry(3.7, 2.9, 0.04).rotateY(a).toNonIndexed()), false), doorGlass);
+      revolve.position.set(cx + dp.x, y0 + 0.3 + 1.5, cz + dp.z); revolve.renderOrder = 2; scene.add(revolve);
       kit.cyl(0.07, 0.07, 3.1, 10, '#c9ced3', at(dp.x, 0.3 + 1.55, dp.z), 'metal');
       kit.cyl(2.0, 2.0, 0.3, 32, '#2c3238', at(dp.x, 3.55, dp.z), 'metal');
       kit.cyl(2.0, 2.0, 0.06, 32, '#2c3238', at(dp.x, 0.33, dp.z), 'metal');
@@ -170,7 +174,15 @@ export function buildCityHQ(scene, { colliders, kerb, addTrees, pickables, scree
       }
     } else {
       // sliding doors: two glass leaves in a steel frame
-      pane(new THREE.BoxGeometry(4, 3.2, 0.05), dp.x, 1.9, dp.z, ry);
+      // two leaves that slide apart when you come close (see animate)
+      const leaves = [-1, 1].map((a0) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(2, 3.2, 0.05), doorGlass);
+        m.rotation.y = ry; m.renderOrder = 2; scene.add(m);
+        return { m, a0 };
+      });
+      const place = (open) => { for (const l of leaves) { const q = P(l.a0 * (1 + open * 1.85), 20.2); l.m.position.set(cx + q.x, y0 + 1.9, cz + q.z); } };
+      place(0);
+      sliders.push({ i: doors.length, place, open: 0 });
       for (const e of [-2, 0, 2]) { const q = P(e, 20.2); kit.box(nx ? 0.12 : 0.08, 3.2, nx ? 0.08 : 0.12, '#2c3238', at(q.x, 1.9, q.z), 'metal'); }
       kit.box(nx ? 0.14 : 4.1, 0.14, nx ? 4.1 : 0.14, '#2c3238', at(dp.x, 3.55, dp.z), 'metal');
     }
@@ -279,8 +291,7 @@ export function buildCityHQ(scene, { colliders, kerb, addTrees, pickables, scree
   colliders.push({ x: cx, z: cz, hw: 22.6, hd: 22.6, h: y0 + roofY + 20 });
   const built = kit.build();
   scene.add(built);
-  const glassDoors = new THREE.Mesh(mergeGeometries(clear.map((g) => g.index ? g.toNonIndexed() : g), false),
-    new THREE.MeshStandardMaterial({ color: 0xcfe6ee, transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false }));
+  const glassDoors = new THREE.Mesh(mergeGeometries(clear.map((g) => g.index ? g.toNonIndexed() : g), false), doorGlass);
   glassDoors.renderOrder = 2; scene.add(glassDoors);
   addTrees(scene, trees, 'city-hq');
   for (const m of [hall, tower, mark]) { m.userData.pick = { type: 'hq' }; pickables.push(m); }
@@ -289,6 +300,17 @@ export function buildCityHQ(scene, { colliders, kerb, addTrees, pickables, scree
   return {
     def: CITY_HQ, id: CITY_HQ.id, x: cx, z: cz, half: 23, height: roofY + 20.5,
     door: doors[0], doors,
+    // doors: the revolving door turns, the sliding doors open for whoever walks up
+    animate(dt, px, pz) {
+      const main = doors[0], nearMain = Math.hypot(main.x - px, main.z - pz) < 12;
+      if (revolve) revolve.rotation.y += dt * (nearMain ? 1.5 : 0.3);
+      for (const sl of sliders) {
+        const d = doors[sl.i], want = Math.hypot(d.x - px, d.z - pz) < 8 ? 1 : 0;
+        if (Math.abs(want - sl.open) < 0.002) continue;
+        sl.open += (want - sl.open) * Math.min(1, dt * (want ? 6 : 3));
+        sl.place(sl.open);
+      }
+    },
     update(n) {
       for (const m of glowMats) m.emissiveIntensity = m.userData.nightBase + n * m.userData.nightGain;
       lobbyMat.emissiveIntensity = 0.3 + n * 0.85;

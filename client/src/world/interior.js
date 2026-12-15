@@ -887,14 +887,17 @@ export function roomRuntime({ scene, W, D, H, boxes, spots, npcs, spin = [], doo
   const target = new THREE.Vector3(), want = new THREE.Vector3();
   function placeCamera(dt) {
     target.set(me.position.x, 1.55, me.position.z);
-    want.set(target.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, target.y + Math.sin(cam.pitch) * cam.dist, target.z + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist);
+    // below a shallow angle the camera tilts up (to see the ceiling, the lift sign, the mezzanine) instead of going under the floor
+    const orbit = Math.max(0.02, cam.pitch), tilt = Math.max(0, 0.02 - cam.pitch);
+    want.set(target.x + Math.sin(cam.yaw) * Math.cos(orbit) * cam.dist, target.y + Math.sin(orbit) * cam.dist, target.z + Math.cos(cam.yaw) * Math.cos(orbit) * cam.dist);
     want.x = Math.max(-W / 2 + 0.3, Math.min(W / 2 - 0.3, want.x));
     want.z = Math.max(-D / 2 + 0.3, Math.min(D / 2 - 0.3, want.z));
     // when a wall pushes the camera in, lower it too, so you keep the same angle instead of looking straight down
     const hd = Math.hypot(want.x - target.x, want.z - target.z);
-    if (cam.pitch > 0) want.y = Math.min(want.y, target.y + Math.tan(cam.pitch) * Math.max(hd, 1.2));
+    if (orbit > 0) want.y = Math.min(want.y, target.y + Math.tan(orbit) * Math.max(hd, 1.2));
     want.y = Math.max(0.4, Math.min(H - 0.25, want.y));
     if (dt === 0) camera.position.copy(want); else camera.position.lerp(want, Math.min(1, dt * 10));
+    if (tilt > 0) target.y += Math.tan(Math.min(1.2, tilt * 1.2)) * Math.max(0.8, Math.hypot(camera.position.x - target.x, camera.position.z - target.z));
     camera.lookAt(target);
     me.visible = cam.dist > 1.1;
   }
@@ -905,7 +908,7 @@ export function roomRuntime({ scene, W, D, H, boxes, spots, npcs, spin = [], doo
     scene, camera, picks, floorMesh, height: H, focusProduct: () => false,
     get nearest() { return nearest; },
     walkTo(p) { walkTo = { x: p.x, z: p.z }; },
-    look(dx, dy) { cam.yaw += dx; cam.pitch = Math.max(-0.35, Math.min(1.1, cam.pitch + dy)); },
+    look(dx, dy) { cam.yaw += dx; cam.pitch = Math.max(-0.95, Math.min(1.3, cam.pitch + dy)); },
     zoom(d) { cam.dist = Math.max(0.6, Math.min(9, cam.dist * (1 - d * 0.05))); },
     update(dt, t, input = {}) {
       // walk (camera-relative, like outside)

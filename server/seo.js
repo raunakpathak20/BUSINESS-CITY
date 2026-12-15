@@ -53,8 +53,9 @@ function page({ title, desc, path, base, body, noindex, og = {}, ld }) {
 ${noindex ? '<meta name="robots" content="noindex">' : ''}
 <meta property="og:type" content="${esc(og.type || 'website')}"><meta property="og:site_name" content="Business City">
 <meta property="og:title" content="${esc(og.title || title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${esc(url)}">
-${og.image ? `<meta property="og:image" content="${esc(og.image)}">` : ''}
-<meta name="twitter:card" content="summary"><meta name="twitter:title" content="${esc(og.title || title)}"><meta name="twitter:description" content="${esc(desc)}">
+<meta property="og:image" content="${esc(og.image ? new URL(og.image, base).href : base + '/share-card.jpg')}">
+<meta name="twitter:card" content="${og.image ? 'summary' : 'summary_large_image'}"><meta name="twitter:title" content="${esc(og.title || title)}"><meta name="twitter:description" content="${esc(desc)}">
+<meta name="twitter:image" content="${esc(og.image ? new URL(og.image, base).href : base + '/share-card.jpg')}">
 ${ld ? `<script type="application/ld+json">${jsonLd(ld)}</script>` : ''}
 <style>${CSS}</style></head><body>
 <header><a class="brand" href="/">Business City</a><nav><a href="/city">All HQs</a><a href="/products">Products</a><a href="/deals">Deals</a><a href="/jobs">Jobs</a><a href="/">Enter the 3D city</a></nav></header>

@@ -8,10 +8,15 @@ import crypto from 'node:crypto';
 import { promises as dns } from 'node:dns';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync } from 'node:fs';
+import zlib from 'node:zlib';
 import * as E from '../shared/engine.js';
 import { SKUS, WORLD_HALF } from '../shared/config.js';
 import { openStore } from './store.js';
 import { mountSeo } from './seo.js';
+import { createMedia } from './media.js';
+import { importSite } from './importSite.js';
+import { createPresence } from './presence.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const env = process.env;
@@ -22,9 +27,19 @@ const RZP_ID = env.RAZORPAY_KEY_ID || '', RZP_SECRET = env.RAZORPAY_KEY_SECRET |
 const MOCK_PAY = !RZP_ID && (env.PAYMENTS_MODE === 'mock' || !PROD);
 const ADMIN_TOKEN = env.ADMIN_TOKEN || '';
 
-const store = openStore(env.DATA_DIR || join(ROOT, 'data'), { seed: env.SEED_DEMO === '1' });
+const DATA_DIR = env.DATA_DIR || join(ROOT, 'data');
+const store = openStore(DATA_DIR, { seed: env.SEED_DEMO === '1' });
 const db = store.db;
 const now = () => Date.now();
+const STARTED = now();
+// The city owner's own companies (config RESIDENTS) stand ready on their plots. Set RESIDENTS=0 to leave them out.
+if (env.RESIDENTS !== '0') { E.ensureResidents(db, now()); store.save(); }
+// The account with this email owns the resident HQs (it can edit them like any founder).
+const OWNER_EMAIL = (env.RESIDENT_OWNER_EMAIL || '').trim().toLowerCase();
+const claimOwner = (uid, email) => { if (OWNER_EMAIL && email === OWNER_EMAIL && E.claimResidents(db, uid)) store.save(); };
+// Uploaded images live as files under DATA_DIR/media, not inside db.json, so the city loads fast.
+const media = createMedia(join(DATA_DIR, 'media'));
+media.migrate(db); store.save();
 
 // ---------- Auth ----------
 const SESSION_DAYS = 30;
@@ -57,6 +72,7 @@ function startSession(res, uid) {
 const buckets = new Map();
 function limit(name, max, perMs) {
   return (req, res, next) => {
+    if (!PROD && /^(::1|127\.|::ffff:127\.)/.test(req.ip || '')) return next(); // local load tests (scripts/loadtest.mjs)
     const k = name + ':' + (req.ip || '');
     const t = now();
     let b = buckets.get(k);
@@ -110,7 +126,7 @@ app.use('/api', (req, res, next) => {
   if (req.method !== 'GET' && !req.is('application/json')) return res.status(415).json({ code: 'json', message: 'Send JSON.' });
   next();
 });
-app.use('/api', limit('api', 240, 60000));
+app.use('/api', limit('api', 600, 60000)); // generous: many people can share one IP (campus or office wifi)
 
 // Wrap engine calls: auth, error mapping and saving.
 const h = (fn, { auth = false, write = true } = {}) => async (req, res) => {
@@ -127,10 +143,14 @@ const h = (fn, { auth = false, write = true } = {}) => async (req, res) => {
   }
 };
 
-app.get('/api/health', (req, res) => res.json({ ok: true, users: Object.keys(db.users).length, payments: RZP_ID ? 'razorpay' : MOCK_PAY ? 'mock' : 'off' }));
+app.get('/api/health', (req, res) => res.json({
+  ok: true, users: Object.keys(db.users).length, online: presence.count(), uptime: Math.round((now() - STARTED) / 1000),
+  memoryMb: Math.round(process.memoryUsage().rss / 1048576), payments: RZP_ID ? 'razorpay' : MOCK_PAY ? 'mock' : 'off',
+}));
+app.get('/healthz', (req, res) => res.type('text').send('ok')); // for the host's health check
 
 // Auth
-app.post('/api/auth/signup', limit('auth', 10, 60000), h((req, _u, res) => {
+app.post('/api/auth/signup', limit('auth', 30, 60000), h((req, _u, res) => {
   const { name, email, password, ref, via } = req.body || {};
   const em = String(email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em) || em.length > 120) throw new E.AppError('email', 'Enter a valid email address.');
@@ -139,14 +159,16 @@ app.post('/api/auth/signup', limit('auth', 10, 60000), h((req, _u, res) => {
   const u = E.createUser(db, { name, email: em, ref, via: typeof via === 'string' ? via.slice(0, 40) : '', now: now() });
   db.auth.emails[em] = { uid: u.id, ...hashPassword(password) };
   startSession(res, u.id);
+  claimOwner(u.id, em);
   E.touch(db, u.id, now());
   return { user: E.publicUser(db, u.id), journey: E.founderJourney(db, u.id) };
 }));
-app.post('/api/auth/login', limit('auth', 10, 60000), h((req, _u, res) => {
+app.post('/api/auth/login', limit('auth', 30, 60000), h((req, _u, res) => {
   const em = String(req.body?.email || '').trim().toLowerCase();
   const rec = db.auth.emails[em];
   if (!rec || typeof req.body?.password !== 'string' || !checkPassword(req.body.password, rec)) throw new E.AppError('login', 'Email or password is wrong.', 401);
   startSession(res, rec.uid);
+  claimOwner(rec.uid, em);
   const checkin = E.touch(db, rec.uid, now());
   return { user: E.publicUser(db, rec.uid), journey: E.founderJourney(db, rec.uid), checkin };
 }));
@@ -162,11 +184,39 @@ app.get('/api/me', h((req, uid) => {
 }));
 app.post('/api/me/avatar', h((req, uid) => E.setAvatar(db, uid, req.body), { auth: true }));
 
-// City
-app.get('/api/city', h(() => E.publicCity(db, now()), { write: false }));
+// City. Everyone asks for this on load, so it is built at most once every 2 seconds (or after a
+// change) and sent compressed: 100 people arriving at once cost one build, not 100.
+let cityCache = { at: 0, v: -1, json: null, br: null, gz: null };
+app.get('/api/city', (req, res) => {
+  try {
+    if (!cityCache.json || cityCache.v !== store.version() || now() - cityCache.at > 2000) {
+      const json = Buffer.from(JSON.stringify(E.publicCity(db, now())));
+      cityCache = { at: now(), v: store.version(), json, br: null, gz: null };
+    }
+    const ae = String(req.headers['accept-encoding'] || '');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Vary', 'Accept-Encoding');
+    if (/\bbr\b/.test(ae)) { cityCache.br ||= zlib.brotliCompressSync(cityCache.json, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } }); res.setHeader('Content-Encoding', 'br'); return res.end(cityCache.br); }
+    if (/\bgzip\b/.test(ae)) { cityCache.gz ||= zlib.gzipSync(cityCache.json, { level: 6 }); res.setHeader('Content-Encoding', 'gzip'); return res.end(cityCache.gz); }
+    res.end(cityCache.json);
+  } catch (e) { console.error(e); res.status(500).json({ code: 'server', message: 'Something went wrong on our side.' }); }
+});
 app.get('/api/buildings/:id', h((req, uid) => E.publicBuilding(db, req.params.id, uid, now()), { write: false }));
 app.post('/api/plots/:id/claim', limit('claim', 10, 60000), h((req, uid) => ({ buildingId: E.claimPlot(db, uid, req.params.id, now()).id }), { auth: true }));
-app.patch('/api/buildings/:id', h((req, uid) => E.publicBuilding(db, E.updateBuilding(db, uid, req.params.id, req.body, now()).id, uid, now()), { auth: true }));
+app.patch('/api/buildings/:id', h((req, uid) => {
+  const b = db.buildings[req.params.id];
+  if (!b || b.ownerId !== uid) throw new E.AppError('forbidden', 'Only the owner can change this HQ.', 403);
+  return E.publicBuilding(db, E.updateBuilding(db, uid, req.params.id, media.externalize(req.body), now()).id, uid, now());
+}, { auth: true }));
+// Waitlist for the next plot phase, vehicle looks and notes
+app.post('/api/waitlist', limit('waitlist', 20, 3600000), h((req, uid) => E.joinWaitlist(db, uid, req.body || {}, now()), { auth: true }));
+app.delete('/api/waitlist', h((req, uid) => E.leaveWaitlist(db, uid), { auth: true }));
+app.post('/api/cosmetics/:id/unlock', h((req, uid) => E.unlockCosmetic(db, uid, req.params.id), { auth: true }));
+app.post('/api/cosmetics/:id/equip', h((req, uid) => E.equipCosmetic(db, uid, req.params.id), { auth: true }));
+app.post('/api/notes/:id/read', h((req, uid) => E.readNote(db, uid, req.params.id), { auth: true }));
+// "Fill from my website": reads the public page's title, description, icon and theme colour.
+app.post('/api/import-site', limit('import', 12, 600000), h((req) => importSite(String(req.body?.url || '')), { auth: true, write: false }));
 app.post('/api/buildings/:id/visit', h((req, uid) => E.recordVisit(db, uid, req.params.id, now())));
 app.post('/api/district', h((req, uid) => E.recordDistrict(db, uid, String(req.body?.district || ''), now())));
 app.post('/api/buildings/:id/click', h((req, uid) => E.recordClick(db, uid, req.params.id, req.body?.productId, now())));
@@ -194,8 +244,8 @@ app.post('/api/buildings/:id/arrival', limit('arrival', 20, 3600000), h((req, ui
 }));
 app.get('/api/crowd', h(() => E.crowdBoard(db, now()), { write: false }));
 app.get('/api/jobs', h(() => E.jobsBoard(db, now()), { write: false }));
-app.post('/api/race', limit('race', 20, 3600000), h((req, uid) => E.recordRace(db, uid, req.body?.ms, now()), { auth: true }));
-app.get('/api/race', h(() => E.raceBoard(db, now()), { write: false }));
+app.post('/api/race', limit('race', 40, 3600000), h((req, uid) => E.recordRace(db, uid, req.body?.ms, now(), String(req.body?.course || 'rings')), { auth: true }));
+app.get('/api/race', h((req) => E.raceBoard(db, now(), String(req.query.course || 'rings')), { write: false }));
 
 // Marketplace and pitch
 app.get('/api/listings', h(() => E.listings(db), { write: false }));
@@ -278,6 +328,15 @@ app.post('/api/admin/screen-ads/:bid/remove', admin, h((req) => { db.screenAds =
 app.post('/api/admin/buildings/:id/archive', admin, h((req) => E.archiveBuilding(db, req.params.id, req.body?.reason, now())));
 app.post('/api/admin/reports/:id/close', admin, h((req) => { const r = db.reports.find((x) => x.id === req.params.id); if (r) r.status = 'closed'; }));
 app.post('/api/admin/buildings/:id/verify', admin, h((req) => E.markVerified(db, req.params.id)));
+// Plot phases: see who is waiting, then open the next phase (everyone on the list gets a note).
+app.get('/api/admin/waitlist', admin, h(() => ({ phase: db.phase || 1, list: E.waitlistExport(db) }), { write: false }));
+app.post('/api/admin/phase', admin, h((req) => E.openPhase(db, req.body?.phase, now())));
+// Hand the resident HQs to an account by email (the same thing RESIDENT_OWNER_EMAIL does on sign-in).
+app.post('/api/admin/residents/claim', admin, h((req) => {
+  const rec = db.auth.emails[String(req.body?.email || '').trim().toLowerCase()];
+  if (!rec) throw new E.AppError('not_found', 'No account with that email. Sign up first.', 404);
+  return { moved: E.claimResidents(db, rec.uid) };
+}));
 
 app.use('/api', (req, res) => res.status(404).json({ code: 'not_found', message: 'No such endpoint.' }));
 
@@ -287,45 +346,60 @@ mountSeo(app, {
   db, E, now, publicUrl: (env.PUBLIC_URL || '').replace(/\/$/, ''),
   onArrival: (req, bid) => { const k = `${req.ip}:${bid}`; if (arrivals.has(k)) return; arrivals.add(k); try { E.recordArrival(db, null, bid, now()); store.save(); } catch {} },
 });
-app.use(express.static(join(ROOT, 'public'), { maxAge: PROD ? '1h' : 0, index: 'index.html' }));
-app.get('*', (req, res) => res.sendFile(join(ROOT, 'public', 'index.html')));
+app.use('/media', express.static(media.dir, { maxAge: '365d', immutable: true, fallthrough: false }));
+// Built files carry a content hash in their name, so they can be cached for a year; brotli or
+// gzip copies made at build time are sent when the browser accepts them.
+const PUB = join(ROOT, 'public');
+const hashed = (p) => /\.[0-9a-f]{10}\.(js|css)$/.test(p);
+function sendBuilt(req, res, rel) {
+  const ae = String(req.headers['accept-encoding'] || '');
+  const enc = /\bbr\b/.test(ae) && existsSync(join(PUB, rel + '.br')) ? 'br' : /\bgzip\b/.test(ae) && existsSync(join(PUB, rel + '.gz')) ? 'gz' : '';
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.setHeader('Cache-Control', hashed(rel) ? 'public, max-age=31536000, immutable' : 'no-cache');
+  res.type(rel.split('.').pop());
+  if (enc) res.setHeader('Content-Encoding', enc === 'br' ? 'br' : 'gzip');
+  res.sendFile(join(PUB, rel + (enc ? '.' + enc : '')));
+}
+app.get(/^\/[\w.-]+\.(js|css|html)$/, (req, res, next) => {
+  const rel = req.path.slice(1);
+  if (!existsSync(join(PUB, rel))) return next();
+  sendBuilt(req, res, rel);
+});
+app.use('/assets', express.static(join(PUB, 'assets'), { maxAge: '365d', immutable: true }));
+app.use(express.static(PUB, { maxAge: PROD ? '7d' : 0, index: false }));
+// With PUBLIC_URL set, link previews (X, WhatsApp, LinkedIn) get an absolute image address.
+const SITE = (env.PUBLIC_URL || '').replace(/\/$/, '');
+let indexPage = null;
+function servedIndex() {
+  if (indexPage) return indexPage;
+  const file = join(PUB, 'index.html');
+  if (!existsSync(file)) return null;
+  const html = Buffer.from(readFileSync(file, 'utf8').replaceAll('content="/share-card.jpg"', `content="${SITE}/share-card.jpg"`));
+  indexPage = { html, br: zlib.brotliCompressSync(html), gz: zlib.gzipSync(html) };
+  return indexPage;
+}
+app.get('*', (req, res) => {
+  const p = SITE && servedIndex();
+  if (!p) return sendBuilt(req, res, 'index.html');
+  const ae = String(req.headers['accept-encoding'] || '');
+  res.setHeader('Vary', 'Accept-Encoding'); res.setHeader('Cache-Control', 'no-cache'); res.type('html');
+  if (/\bbr\b/.test(ae)) { res.setHeader('Content-Encoding', 'br'); return res.end(p.br); }
+  if (/\bgzip\b/.test(ae)) { res.setHeader('Content-Encoding', 'gzip'); return res.end(p.gz); }
+  res.end(p.html);
+});
 
 // ---------- Live presence over WebSocket ----------
 const server = createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 2048 });
-const PRESENCE_LIMIT = WORLD_HALF + 50;
-const players = new Map(); // ws -> state
+const presence = createPresence({ limit: WORLD_HALF + 50, max: Number(env.MAX_PLAYERS || 2000) });
 wss.on('connection', (ws, req) => {
-  if (players.size > 2000) return ws.close(1013, 'busy');
   const uid = sessionUser(req);
   const u = uid ? db.users[uid] : null;
-  const st = { id: crypto.randomBytes(4).toString('hex'), name: u ? u.name : 'Guest', avatar: u ? u.avatar : { body: '#888888', head: '#f1c27d' }, x: 0, z: 40, r: 0, inside: true, last: now() };
-  players.set(ws, st);
-  ws.on('message', (m) => {
-    let d; try { d = JSON.parse(m); } catch { return; }
-    if (d.t === 'pos' && Number.isFinite(d.x) && Number.isFinite(d.z)) {
-      st.x = Math.max(-PRESENCE_LIMIT, Math.min(PRESENCE_LIMIT, d.x));
-      st.z = Math.max(-PRESENCE_LIMIT, Math.min(PRESENCE_LIMIT, d.z));
-      st.r = Number.isFinite(d.r) ? d.r : 0;
-      st.inside = !!d.inside;
-      st.m = ['walk', 'bike', 'car', 'jet'].includes(d.m) ? d.m : 'walk';
-      st.y = Math.max(0, Math.min(450, Number(d.y) || 0));
-      st.last = now();
-    }
-  });
-  ws.on('close', () => players.delete(ws));
+  if (!presence.join(ws, { name: u ? u.name : 'Guest', avatar: u ? u.avatar : null, equip: u ? u.equip : null })) return ws.close(1013, 'busy');
+  ws.on('message', (m) => presence.message(ws, m));
+  ws.on('close', () => presence.leave(ws));
 });
-setInterval(() => {
-  const all = [...players.entries()];
-  for (const [ws, me] of all) {
-    if (ws.readyState !== 1) continue;
-    // Send the 60 nearest people, not everyone: it keeps bandwidth flat as the city grows.
-    const near = all.filter(([w]) => w !== ws).map(([, p]) => p)
-      .sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z)).slice(0, 60)
-      .map(({ id, name, avatar, x, z, y, r, inside, m }) => ({ id, name, avatar, x, z, y, r, inside, m }));
-    ws.send(JSON.stringify({ t: 'state', count: players.size, players: near }));
-  }
-}, 200).unref();
+setInterval(() => presence.tick(), 200).unref();
 
 // ---------- Housekeeping ----------
 setInterval(() => {
