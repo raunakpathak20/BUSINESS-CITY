@@ -376,7 +376,7 @@ body:has(#panel:not([hidden])) #pins, body:has(#moreMenu:not([hidden])) #flightC
 .boostBtn:active { background: rgba(255, 170, 40, .95) }
 @media (pointer: coarse) { .boostBtn { bottom: calc(var(--edge) + 186px) } }
 @media (max-width: 690px) { .boostBtn { bottom: calc(var(--edge) + 240px) } }
-@media (max-height: 550px) { .boostBtn { right: 186px; bottom: var(--edge) } }
+@media (max-height: 550px) { .boostBtn { right: 192px; bottom: var(--edge) } }
 
 /* ---------- Games and garage panels ---------- */
 .games { display: grid; gap: 12px; margin: 12px 0 }
@@ -396,3 +396,11 @@ body:has(#panel:not([hidden])) #pins, body:has(#moreMenu:not([hidden])) #flightC
 .swatch span { font-size: 12px; color: #6b7280 }
 .swatch.on { border-color: #111; box-shadow: 0 0 0 2px #111 inset }
 .swatch.on span { color: #0a7a46; font-weight: 700 }
+@media (max-width: 690px), (max-height: 550px) { #vstat { border-left: 0; padding-left: 0 } }
+/* short landscape phones: bars without labels keep the speedometer narrow, so Brake and Boost fit beside it */
+@media (max-height: 550px) {
+  #vstat label { font-size: 0; gap: 0 }
+  #vstat .bar { width: 58px; height: 5px }
+  #driftTag { top: -24px; font-size: 11px }
+  .brakeBtn:not(.boostBtn) { right: 124px }
+}
