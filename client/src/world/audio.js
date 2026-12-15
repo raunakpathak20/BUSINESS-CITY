@@ -34,6 +34,33 @@ export function createEngineSound() {
     },
     // Call on a user gesture (a click or key press that changes the vehicle).
     wake() { start(); if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {}); },
+    // One-shot effects, synthesised: 'hit' (a crunch, k = 0..1 strength), 'boom' (the jet),
+    // 'chime' (a checkpoint), 'done' (a finish), 'warn' (the PULL UP beep), 'fail'.
+    fx(kind, k = 0.5) {
+      if (!ctx || !on || document.hidden) return;
+      const t = ctx.currentTime;
+      const out = ctx.createGain(); out.connect(ctx.destination);
+      const tone = (f, at, len, type = 'sine', vol = 0.08, to = 0) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = type; o.frequency.setValueAtTime(f, t + at); if (to) o.frequency.exponentialRampToValueAtTime(to, t + at + len);
+        g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(vol, t + at + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + at + len);
+        o.connect(g); g.connect(out); o.start(t + at); o.stop(t + at + len + 0.05);
+      };
+      const noise = (len, cut, vol) => {
+        const n = Math.floor(ctx.sampleRate * len), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+        for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.2);
+        const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+        src.buffer = buf; f.type = 'lowpass'; f.frequency.value = cut; g.gain.value = vol;
+        src.connect(f); f.connect(g); g.connect(out); src.start(t);
+      };
+      if (kind === 'hit') { noise(0.18 + k * 0.35, 900 + k * 2200, 0.25 + k * 0.5); tone(90, 0, 0.18, 'triangle', 0.12 * (0.4 + k), 40); }
+      else if (kind === 'boom') { noise(1.6, 700, 0.9); tone(60, 0, 1.2, 'sine', 0.35, 24); }
+      else if (kind === 'chime') { tone(880, 0, 0.18, 'sine', 0.08); tone(1320, 0.07, 0.22, 'sine', 0.07); }
+      else if (kind === 'done') { tone(660, 0, 0.2, 'sine', 0.08); tone(880, 0.12, 0.2, 'sine', 0.08); tone(1320, 0.24, 0.42, 'sine', 0.09); }
+      else if (kind === 'warn') { tone(1050, 0, 0.12, 'square', 0.035); tone(1050, 0.16, 0.12, 'square', 0.035); }
+      else if (kind === 'fail') { tone(392, 0, 0.25, 'triangle', 0.08); tone(294, 0.2, 0.4, 'triangle', 0.08); }
+      setTimeout(() => out.disconnect(), 2500);
+    },
     update(mode, speed, throttle) {
       if (!ctx) return;
       const v = VOICE[mode];

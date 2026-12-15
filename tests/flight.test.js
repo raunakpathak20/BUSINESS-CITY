@@ -53,7 +53,7 @@ test('manual flight accelerates, banks, respects the ceiling and safely clears a
   for (let n=0; n<100; n++) {
     jet.step(.05,pos,{throttle:1,climb:-1},height,()=>0,574);
     assert.ok(pos.y >= height(pos.x,pos.z)+9);
-    assert.ok(jet.st.v<=JET.max);
+    assert.ok(jet.st.v<=JET.burn); // full throttle at top speed lights the afterburner
   }
   assert.ok(pos.z > highRise.z + highRise.hd);
   jet.step(.05,pos,{turn:1},height,()=>0,574);
@@ -62,6 +62,29 @@ test('manual flight accelerates, banks, respects the ceiling and safely clears a
   for (let n=0; n<100; n++) jet.step(.05,pos,{climb:1,throttle:-1},height,()=>0,574);
   assert.ok(pos.y<=JET.ceiling);
   assert.equal(jet.st.v,JET.min);
+});
+
+test('the afterburner only lights at full throttle and stays under its limit', () => {
+  const jet = createJetPhysics(), pos = new Vector3(0,300,0);
+  Object.assign(jet.st, { y:300, h:0, v:JET.cruise });
+  for (let n=0; n<80; n++) jet.step(.05,pos,{throttle:.5},()=>0,()=>0,5000);
+  assert.ok(jet.st.burn < .05);
+  for (let n=0; n<400; n++) jet.step(.05,pos,{throttle:1},()=>0,()=>0,5000);
+  assert.ok(jet.st.v > JET.max && jet.st.v <= JET.burn);
+});
+
+test('with flight assist off, flying into a roof is a crash and PULL UP warns first', () => {
+  const jet = createJetPhysics(), roof = (x,z) => (z > 60 && z < 120 ? 80 : 0);
+  const pos = new Vector3(0,60,0);
+  Object.assign(jet.st, { y:60, h:0, v:40, assist:false });
+  let warned = false;
+  for (let n=0; n<120 && !jet.st.crashed; n++) { jet.step(.05,pos,{},roof,()=>0,5000); if (jet.st.warn) warned = true; }
+  assert.ok(warned, 'PULL UP should show before impact');
+  assert.ok(jet.st.crashed, 'the jet should crash into the roof');
+  const safe = createJetPhysics(), p2 = new Vector3(0,60,0);
+  Object.assign(safe.st, { y:60, h:0, v:40 });
+  for (let n=0; n<120; n++) safe.step(.05,p2,{},roof,()=>0,5000);
+  assert.ok(!safe.st.crashed && p2.y >= 80, 'with assist on the jet climbs over');
 });
 
 test('a landing requested over water or a building reaches an unblocked spot', () => {

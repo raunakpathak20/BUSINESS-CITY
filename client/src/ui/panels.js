@@ -1,8 +1,9 @@
 // Every panel and dialog in the city. Each one is planned around one job for one person
 // (see docs/FEATURE_PLAYBOOK.md); comments name the behavioural principle a choice relies on.
-import { DISTRICTS, SKUS, TEMPLATES, ROOFS, STATUSES, CATEGORIES, FACADES, WINDOWS, GROUNDS, SCREENS, SIGNS, templateById, MAX_FLOORS, FREE_FLOORS, LIMITS, MARKETPLACE_FEE_PCT, plotById, REFERRALS_FOR_BONUS_FLOOR, SQUARES, CITY_HQ, CITY, PHASES, WAITLIST, openPlots } from '../../../shared/config.js';
+import { DISTRICTS, SKUS, TEMPLATES, ROOFS, STATUSES, CATEGORIES, FACADES, WINDOWS, GROUNDS, SCREENS, SIGNS, templateById, MAX_FLOORS, FREE_FLOORS, LIMITS, MARKETPLACE_FEE_PCT, plotById, REFERRALS_FOR_BONUS_FLOOR, SQUARES, CITY_HQ, CITY, PHASES, WAITLIST, openPlots, COSMETICS } from '../../../shared/config.js';
 import { wordmarkCanvas } from '../world/cityhq.js';
 import { showBuilder } from './builder.js';
+import { icon } from './icons.js';
 import { $, $$, h, inr, inrShort, ago, stars, openPanel, closePanel, modal, toast, bars, readImage, copy } from './dom.js';
 
 const statusChip = (s) => s && s !== 'open' && STATUSES[s] ? `<span class="chip" style="--c:${STATUSES[s].color}">${h(STATUSES[s].label)}</span>` : '';
@@ -253,7 +254,7 @@ export async function checkout(app, skuId, target, extra = {}) {
       ${s.kind === 'billboard' ? '<li>Your name and message on a plaza billboard</li><li>Clicking the billboard opens your HQ</li>' : ''}
       ${s.kind === 'screen' ? '<li>Your logo, name and message on every LED screen in the city</li><li>Shown between city announcements, clearly labelled "Ad"</li><li>At most 10 brands at a time, so your ad comes round often</li>' : ''}
       ${s.kind === 'drop' ? '<li>A glowing coin crate at your door every day for 7 days</li><li>Shown as a gold dot on every visitor\'s minimap</li><li>Visitors must walk to your door to collect it: real footfall, counted in Analytics</li>' : ''}
-      <li>No auto-renewal. It simply ends when the period is over.</li>
+      ${s.kind === 'cosmetic' ? '<li>Yours for good: a one-time purchase, saved on your account</li><li>Looks only: it never changes speed or handling</li>' : '<li>No auto-renewal. It simply ends when the period is over.</li>'}
     </ul>
     ${c.demo ? '<p class="note">Demo mode: no money is charged. In the live city this opens a secure Razorpay checkout (UPI, cards, netbanking).</p>' : '<p class="fine">Payments are processed by Razorpay. Prices include GST where applicable.</p>'}
     <div class="row"><button class="btn primary" id="pay">${c.demo ? 'Confirm (demo, free)' : `Pay ${inr(s.price)}`}</button><button class="btn ghost" data-x>Cancel</button></div>`, (root, done) => {
@@ -837,14 +838,80 @@ export async function showPassport(app) {
 }
 
 // ---------- Controls and settings (? key, or the Help button) ----------
+// ---------- Games ----------
+// Three timed games with weekly boards. Real times only, no paid advantage: cosmetics never
+// change speed or handling.
+const GAMES = [
+  { id: 'street', icon: 'car', name: 'Downtown Sprint', how: 'A lap of 16 gates on the avenues round the core, in the car. Boost on Shift, drift with Space. Hits do not cost time, but they cost the car.' },
+  { id: 'courier', icon: 'parcel', name: 'Courier Run', how: 'Pick up a parcel on the street south of Founders Square and ride it across town on the scooter before the clock runs out. Pays 20 coins a run, up to 5 runs a day.' },
+  { id: 'rings', icon: 'race', name: 'Sky Rings', how: 'Fly the jet through 14 rings threaded between the towers. Turn flight assist off in Controls for the real challenge.' },
+];
+export function showGames(app) {
+  const ringsBest = (() => { try { return Number(localStorage.getItem('bc.ringsBest')) || 0; } catch { return 0; } })();
+  openPanel('Games & races', `
+    <p class="muted">Play the city. Every game has a weekly leaderboard that starts again on Monday.</p>
+    <div class="games">${GAMES.map((g) => {
+      const best = g.id === 'rings' ? ringsBest : app.gameBest(g.id);
+      return `<section class="game" data-g="${g.id}">
+        <div class="gHead"><span class="gIcon">${icon(g.icon, 22)}</span><div><b>${h(g.name)}</b><span>${best ? `Your best: ${app.fmtTime(best)}` : 'Not played yet'}</span></div><button class="btn primary small" data-play="${g.id}">Play</button></div>
+        <p class="fine">${h(g.how)}</p>
+        <ol class="board" id="board_${g.id}"><li class="muted">Loading this week's board…</li></ol>
+      </section>`;
+    }).join('')}</div>
+    <button class="btn" id="toGarage">Garage: paint your car, scooter and jet</button>`, (root) => {
+    $$('[data-play]', root).forEach((b) => b.onclick = () => app.startGame(b.dataset.play));
+    $('#toGarage', root).onclick = () => showGarage(app);
+    for (const g of GAMES) {
+      app.api.raceBoard(g.id).then((rows) => {
+        const el = $('#board_' + g.id, root); if (!el) return;
+        el.innerHTML = rows && rows.length ? rows.slice(0, 5).map((r) => `<li><span>#${r.rank} ${h(r.name)}</span><b>${app.fmtTime(r.ms)}</b></li>`).join('') : '<li class="muted">No times yet this week. Be the first.</li>';
+      }).catch(() => { const el = $('#board_' + g.id, root); if (el) el.innerHTML = '<li class="muted">The board is offline.</li>'; });
+    }
+  });
+}
+
+// ---------- Garage ----------
+// Looks for the car, scooter, jet and its trails. Some are free, some are earned with coins from
+// play, a few are paid. All are permanent and purely cosmetic; nothing is random.
+export function showGarage(app) {
+  const me = app.me?.user;
+  const owned = new Set(me?.cosmetics || []), equip = me?.equip || {};
+  const KINDS = [['car', 'Car paint'], ['bike', 'Scooter paint'], ['jet', 'Jet livery'], ['trail', 'Jet smoke trails']];
+  const firstFree = (k) => COSMETICS.find((x) => x.kind === k && x.cost === 0)?.id;
+  const isOn = (c) => (equip[c.kind] || firstFree(c.kind)) === c.id;
+  openPanel('Garage', `
+    <p class="muted">${me ? `You have <b>${me.coins}</b> coins.` : 'Sign in to keep your looks.'} Looks change colour only, never speed or handling.</p>
+    ${KINDS.map(([k, label]) => `<h3>${label}</h3><div class="swatches">${COSMETICS.filter((c) => c.kind === k).map((c) => {
+      const has = owned.has(c.id) || c.cost === 0, on = has && isOn(c);
+      const price = c.cost === 0 ? 'Free' : c.coins ? `${c.coins} coins` : inr(SKUS[c.sku].price);
+      const sw = c.colors ? `linear-gradient(90deg,${c.colors.join(',')})` : c.color;
+      return `<button class="swatch ${on ? 'on' : ''}" data-c="${c.id}" aria-pressed="${on}"><i style="background:${sw}"></i><b>${h(c.name)}</b><span>${on ? 'In use' : has ? 'Use' : price}</span></button>`;
+    }).join('')}</div>`).join('')}
+    <p class="fine">Paid looks are one-time purchases and stay on your account. Coins come from daily visits, coin crates, quests and courier runs; they cannot be bought.</p>`, (root) => {
+    $$('[data-c]', root).forEach((b) => b.onclick = async () => {
+      const c = COSMETICS.find((x) => x.id === b.dataset.c); if (!c) return;
+      if (!(await needUser(app, 'Sign in to use the garage'))) return;
+      const has = (app.me.user.cosmetics || []).includes(c.id) || c.cost === 0;
+      try {
+        if (has) await app.api.equipCosmetic(c.id);
+        else if (c.coins) { if (!confirm(`Unlock ${c.name} for ${c.coins} coins?`)) return; await app.api.unlockCosmetic(c.id); }
+        else { const r = await checkout(app, c.sku, c.id); if (!r) return; }
+        await app.refreshMe();
+        toast(`${c.name} is on.`, 'good');
+        showGarage(app);
+      } catch (e) { err(e); }
+    });
+  });
+}
+
 const CONTROLS = {
   walk: { name: 'Walking', keys: [['W A S D or arrows', 'Walk. Forward is away from the camera.'], ['Shift', 'Run'], ['Click the ground', 'Walk there on your own'], ['E or Enter', 'Go through the door, or use what is in front of you'], ['Drag', 'Look around'], ['Wheel', 'Zoom the camera'], ['Q or R', 'Turn the camera']],
     touch: [['Left joystick', 'Walk'], ['Drag on the right', 'Look around'], ['Tap a building', 'See the HQ card'], ['Enter button', 'Go through the door you are next to']] },
-  bike: { name: 'Scooter', keys: [['W or Up', 'Throttle'], ['S or Down', 'Brake, then reverse'], ['A D or Left Right', 'Steer. Let go and it straightens up.'], ['Space', 'Hard brake']],
-    touch: [['Joystick up or down', 'Throttle, or brake and reverse'], ['Joystick left or right', 'Steer'], ['Brake button', 'Hard brake']] },
-  car: { name: 'Car', keys: [['W or Up', 'Throttle'], ['S or Down', 'Brake, then reverse (R on the dial)'], ['A D or Left Right', 'Steer. Let go and it straightens up.'], ['Space', 'Hard brake']],
-    touch: [['Joystick up or down', 'Throttle, or brake and reverse'], ['Joystick left or right', 'Steer'], ['Brake button', 'Hard brake']] },
-  jet: { name: 'Jet', keys: [['W or S', 'Faster or slower'], ['A or D', 'Turn'], ['Space', 'Climb'], ['Shift or C', 'Dive'], ['F', 'Pause or resume flight'], ['E', 'Land at a nearby business'], ['Sky tour', 'See all eight districts. Steer to take over.']],
+  bike: { name: 'Scooter', keys: [['W or Up', 'Throttle'], ['S or Down', 'Brake, then reverse'], ['A D or Left Right', 'Steer. Let go and it straightens up.'], ['Space', 'Handbrake: slide the back round in a turn'], ['Shift', 'Boost (refills by itself)'], ['T', 'Reset after a fall or a crash']],
+    touch: [['Joystick up or down', 'Throttle, or brake and reverse'], ['Joystick left or right', 'Steer'], ['Brake button', 'Handbrake'], ['Boost button', 'Boost']] },
+  car: { name: 'Car', keys: [['W or Up', 'Throttle'], ['S or Down', 'Brake, then reverse (R on the dial)'], ['A D or Left Right', 'Steer. Let go and it straightens up.'], ['Space', 'Handbrake: hold it in a turn to drift'], ['Shift', 'Boost (refills by itself)'], ['T', 'Reset: repairs the car and backs it off a wall']],
+    touch: [['Joystick up or down', 'Throttle, or brake and reverse'], ['Joystick left or right', 'Steer'], ['Brake button', 'Handbrake'], ['Boost button', 'Boost']] },
+  jet: { name: 'Jet', keys: [['W or S', 'Faster or slower. Hold W at top speed for the afterburner.'], ['A or D', 'Turn'], ['Space', 'Climb'], ['Shift or C', 'Dive'], ['F', 'Pause or resume flight'], ['E', 'Land at a nearby business'], ['Sky tour', 'See all eight districts. Steer to take over.']],
     touch: [['Joystick left or right', 'Turn'], ['Joystick up or down', 'Climb or dive'], ['Sky tour button', 'Autopilot']] },
 };
 export function showControls(app, mode = 'walk', touch = false) {
@@ -868,7 +935,9 @@ export function showControls(app, mode = 'walk', touch = false) {
       <label class="check"><input type="checkbox" id="setHd" ${s.hd() ? 'checked' : ''}> HD graphics (turn off on a slow device)</label>
       <label class="check"><input type="checkbox" id="setNight" ${s.night() ? 'checked' : ''}> Night</label>
       <label class="check"><input type="checkbox" id="setDoor" ${s.autoDoor() ? 'checked' : ''}> Doors open by themselves: walk up to an entrance to go in (E works too)</label>
+      <label class="check"><input type="checkbox" id="setFly" ${s.flightAssist() ? 'checked' : ''}> Flight assist: the jet climbs over buildings for you. Off, you fly it yourself and can crash.</label>
     </section>`, (root) => {
+    $('#setFly', root).onchange = (e) => s.setFlightAssist(e.target.checked);
     $('#setAssist', root).onchange = (e) => s.setAssist(e.target.checked);
     $('#setSound', root).onchange = (e) => s.setSound(e.target.checked);
     $('#setHd', root).onchange = (e) => s.setHd(e.target.checked);

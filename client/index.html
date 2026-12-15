@@ -56,7 +56,8 @@
     <button data-nav="market"><i data-icon="market"></i>Auction House</button>
     <button data-nav="pitch"><i data-icon="pitch"></i>Pitch Battle</button>
     <button data-nav="ledger"><i data-icon="ledger"></i>City Ledger</button>
-    <button data-nav="rings"><i data-icon="race"></i>Sky Rings</button>
+    <button data-nav="games"><i data-icon="race"></i>Games & races</button>
+    <button data-nav="garage"><i data-icon="garage"></i>Garage</button>
     <button data-nav="waitlist"><i data-icon="waitlist"></i>Plot waitlist</button>
     <button data-nav="help"><i data-icon="settings"></i>Controls & settings</button>
     <button data-nav="account" class="compact"><i data-icon="user"></i>Account</button>
@@ -80,6 +81,7 @@
   <div class="speedo" hidden>
     <div><i data-icon="speed" data-size="19"></i><b id="gear"></b><b id="kmh">0</b><span>km/h</span></div>
     <div id="altitude"><i data-icon="climb" data-size="19"></i><b id="alt">0</b><span>m</span></div>
+    <div id="vstat" hidden><label>Nitro<i class="bar nitro"><s id="nitroBar"></s></i></label><label>Damage<i class="bar dmg"><s id="dmgBar"></s></i></label><em id="driftTag" hidden>DRIFT</em></div>
   </div>
   <button id="controlsBtn" class="glass"><i data-icon="controls" data-size="17"></i>Controls</button>
 </div>
@@ -127,6 +129,8 @@
 <div id="doorFade" hidden aria-live="polite"><span>Entering</span><b></b></div>
 <div id="drive" aria-label="Walk, ride, drive or fly"></div>
 <div id="raceHud" hidden aria-live="polite"></div>
+<div id="countdown" hidden aria-live="assertive"></div>
+<div id="pullUp" hidden role="alert">PULL UP</div>
 <div id="hover" hidden></div>
 <div id="joy" hidden aria-hidden="true"><span id="joyKnob"></span></div>
 

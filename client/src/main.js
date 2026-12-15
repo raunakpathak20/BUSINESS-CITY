@@ -1,6 +1,6 @@
 // Business City: client entry. Owns the 3D world, the player, the camera and the glue to the UI.
 import * as THREE from 'three';
-import { CITY, CITY_HQ, DISTRICT_MAP, DISTRICTS, LANDMARKS, BILLBOARD_SPOTS, generatePlots, plotById, blockCenter, WORLD_HALF, areaAt, PHASES } from '../../shared/config.js';
+import { CITY, CITY_HQ, DISTRICT_MAP, DISTRICTS, LANDMARKS, BILLBOARD_SPOTS, generatePlots, plotById, blockCenter, WORLD_HALF, areaAt, PHASES, COURSES, cosmeticById } from '../../shared/config.js';
 import { buildCity, colliders, pickables, makePlotMarker, setBillboard, groundY, KERB, roads } from './world/city.js';
 import { makeBuilding, disposeBuilding, setNight } from './world/buildings.js';
 import { makeAvatar, animateAvatar, setAvatarColors, setPose } from './world/avatar.js';
@@ -13,6 +13,8 @@ import { createDrops } from './world/drops.js';
 import { jetModel, createJetPhysics, createRings, JET } from './world/jet.js';
 import { createVortices } from './world/aircraft.js';
 import { skylineIndex, flightObstacles, scenicRoute, landingSite } from './world/flight.js';
+import { createCrashFx } from './world/crashfx.js';
+import { createStreetGames } from './world/courses.js';
 import { icon, decorate, initialsLogo } from './ui/icons.js';
 import { cityPins } from './ui/pins.js';
 import { createDiscovery } from './ui/discovery.js';
@@ -72,6 +74,11 @@ const skyLife = createSkyLife(scene, screens);
 const jetMesh = jetModel(); jetMesh.visible = false; scene.add(jetMesh);
 const jet = createJetPhysics();
 const trails = createVortices(scene, jetMesh);
+const cfx = createCrashFx(scene);
+const games = createStreetGames(scene);
+try { jet.st.assist = localStorage.getItem('bc.flightAssist') !== '0'; } catch {}
+// the driving game: camera shake, crash timers (a wreck in the car, a fall off the scooter, a jet crash)
+let shake = 0, lastCrash = -9, wrecked = 0, fallen = 0, skidT = 0, smokeT = 0, jetDown = 0, warnT = 0, touchBoost = false;
 let roofAt = skylineIndex([]), cameraRoofAt = roofAt;
 let paused = false, inOverview = false, snapCamera = true;
 const rings = createRings(scene);
@@ -118,6 +125,7 @@ const app = {
     if (r === null) app.me = null;
     else app.me = await api.me();
     renderHud();
+    applyEquip();
     // notes from the city (a plot phase opening for the waitlist): show once, then mark read
     for (const n of app.me?.user?.notes || []) {
       if (shownNotes.has(n.id)) continue;
@@ -180,6 +188,7 @@ const app = {
     assist: () => rides.state.assist, setAssist(on) { rides.state.assist = on; try { localStorage.setItem('bc.assist', on ? '1' : '0'); } catch {} },
     hd: () => env.quality === 'high', setHd(on) { env.setQuality(on ? 'high' : 'low'); resize(); try { localStorage.setItem('bc.quality', on ? 'high' : 'low'); } catch {} renderDriveHud(); },
     night: () => nightView, setNight(on) { if (on !== nightView) toggleTime(); },
+    flightAssist: () => jet.st.assist, setFlightAssist(on) { jet.st.assist = !!on; jet.st.warn = false; try { localStorage.setItem('bc.flightAssist', on ? '1' : '0'); } catch {} },
     autoDoor: () => autoDoor, setAutoDoor(on) { autoDoor = !!on; try { localStorage.setItem('bc.autodoor', on ? '1' : '0'); } catch {} },
   },
   // Walk to Business City HQ; with enter, go in (optionally straight to a floor).
@@ -205,6 +214,10 @@ const app = {
   setAvatar(c) { setAvatarColors(player, c); },
   photo: () => takePhoto(),
   initialsLogo,
+  startGame(id) { if (id === 'rings') startRace(); else if (id === 'street') startSprint(); else if (id === 'courier') startCourier(); },
+  gameBest,
+  fmtTime: (ms) => fmtTime(ms),
+  applyEquip: () => applyEquip(),
 };
 
 const discovery = createDiscovery(app);
@@ -349,6 +362,9 @@ function setMode(m, quiet) {
   const cur = mode();
   if (m === cur) { if (m === 'jet' && paused) setPaused(false); return; }
   snapCamera = true; arrival = 0; nearTimer = mmTimer = 1; speedNow = 0;
+  if (wrecked > 0 || fallen > 0) resetRide(true);
+  if (games.run && !(games.run.kind === 'street' && m === 'car') && !(games.run.kind === 'courier' && m === 'bike')) endGame('You left the vehicle, so the run is off.');
+  jetDown = 0; jet.st.crashed = false; jet.st.warn = false; $('#pullUp').hidden = true;
   cam.pitch = m === 'car' || m === 'bike' ? .205 : .16;
   nearest = null; $('#prompt').hidden = true;
   keys.clear();
@@ -467,6 +483,124 @@ function startRace() {
   toast('Fly through the blue rings. Return to START to finish.', '', 3800);
 }
 
+// ---------- Street games: Downtown Sprint (car) and Courier Run (scooter) ----------
+function fmtTime(ms) { const s = ms / 1000, m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(1).padStart(4, '0')}`; }
+function gameBest(id) { try { return Number(localStorage.getItem('bc.best.' + id)) || 0; } catch { return 0; } }
+function startSprint() {
+  closePanel(); if (interior) exitInterior();
+  games.cancel();
+  const g = games.start;
+  rides.state.parked.car = null;
+  setMode('walk', true); setMode('car', true);
+  player.position.set(g.x - Math.sin(g.h) * 14, groundY(g.x, g.z), g.z - Math.cos(g.h) * 14);
+  Object.assign(rides.state, { h: g.h, vh: g.h, v: 0, damage: 0, nitro: 1 });
+  cam.yaw = g.h + Math.PI; cam.pitch = .2; snapCamera = true;
+  games.begin('street', { countdown: 3 });
+  engine.wake();
+  toast('Downtown Sprint: 16 gates round the core. Shift for boost, Space to drift, T to reset.', '', 4200);
+}
+function startCourier() {
+  closePanel(); if (interior) exitInterior();
+  games.cancel();
+  // pick-up on the street just south of Founders Square, so the scooter starts on an open road
+  const sx = 0, sz = 100;
+  // a customer somewhere across town: a startup HQ, or a street corner in a district
+  const cands = [];
+  for (const b of app.city.buildings) { const o = !b.build && doorOf(b.id); if (o) cands.push({ x: o.x, z: o.z, name: b.name === 'Coming soon' ? 'a new HQ' : b.name }); }
+  for (const x of [-300, -200, -100, 100, 200, 300]) for (const z of [-300, -200, -100, 100, 200, 300]) cands.push({ x, z, name: `a customer in ${areaAt(x, z).name}` });
+  const far = cands.filter((c) => Math.abs(c.x - sx) + Math.abs(c.z - sz) > 280 && Math.abs(c.x - sx) + Math.abs(c.z - sz) < 720);
+  const to = far[Math.floor(Math.random() * far.length)] || cands[0];
+  const dist = Math.abs(to.x - sx) + Math.abs(to.z - sz);
+  rides.state.parked.bike = null;
+  setMode('walk', true); teleport(sx, sz, 0); setMode('bike', true);
+  // face along the street toward the customer: east or west, or south down the avenue
+  const h0 = Math.abs(to.x - sx) < 40 && to.z > sz + 40 ? 0 : (to.x >= sx ? Math.PI / 2 : -Math.PI / 2);
+  Object.assign(rides.state, { h: h0, v: 0, damage: 0, nitro: 1 });
+  rides.state.vh = rides.state.h;
+  cam.yaw = rides.state.h + Math.PI; snapCamera = true;
+  games.begin('courier', { countdown: 2, to, limit: Math.round(dist / 10.5 + 18) });
+  parcel(true);
+  engine.wake();
+  toast(`Courier Run: take this parcel to ${to.name}. Follow the gold beam.`, '', 4500);
+}
+function parcel(on) {
+  let box = rides.meshes.bike.userData.parcel;
+  if (!box && on) {
+    box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.42, 0.5), new THREE.MeshStandardMaterial({ color: 0xb07a45, roughness: 0.9 }));
+    box.position.set(0, 1.05, -0.62); rides.meshes.bike.add(box); rides.meshes.bike.userData.parcel = box;
+  }
+  if (box) box.visible = on;
+}
+function endGame(msg) {
+  if (!games.run) return;
+  games.cancel(); parcel(false);
+  $('#raceHud').hidden = true; $('#countdown').hidden = true;
+  if (msg) toast(msg, '', 3000);
+}
+function onGame(ev) {
+  const cd = $('#countdown');
+  if (ev.type === 'count') { cd.hidden = false; if (cd.textContent !== String(ev.n)) { cd.textContent = String(ev.n); engine.fx('warn'); } return; }
+  if (ev.type === 'go') { cd.textContent = 'GO!'; engine.fx('chime'); setTimeout(() => { cd.hidden = true; }, 700); return; }
+  if (ev.type === 'gate') { engine.fx('chime'); cfx.sparks(player.position.x, 2, player.position.z, 18, 6, 'blue'); return; }
+  $('#raceHud').hidden = true; parcel(false);
+  if (ev.type === 'finish' || ev.type === 'deliver') {
+    const id = ev.type === 'finish' ? 'street' : 'courier', C = COURSES[id];
+    const best = gameBest(id), pb = !best || ev.ms < best;
+    if (pb) try { localStorage.setItem('bc.best.' + id, String(ev.ms)); } catch {}
+    engine.fx('done'); burst(scene, player.position, 4);
+    toast(ev.type === 'finish' ? `Finished the Downtown Sprint in ${fmtTime(ev.ms)}${ev.hits ? ` with ${ev.hits} hit${ev.hits === 1 ? '' : 's'}` : ', a clean lap'}${pb ? ' · personal best!' : ''}` : `Delivered to ${ev.to.name} with ${Math.ceil(ev.left)} s to spare${pb ? ' · personal best!' : ''}`, 'good', 6000);
+    if (app.me && api.race) api.race(ev.ms, id).then((r) => {
+      if (r?.coins) { toast(`Courier pay: +${r.coins} coins`, 'good', 4000); app.refreshMe(); }
+      if (r?.rank) toast(`You are #${r.rank} on this week's ${C.name} board.`, 'good', 5000);
+    }).catch((e) => toast(e.message, 'bad'));
+    else if (!app.me) toast('Sign in to put your time on the weekly board.', '', 4000);
+  } else if (ev.type === 'late') {
+    engine.fx('fail');
+    toast(ev.to ? `Too late: the parcel for ${ev.to.name} did not make it. Try again from the Games menu.` : 'The sprint timed out.', 'bad', 5000);
+  }
+}
+function renderGameHud() {
+  const r = games.run, el = $('#raceHud');
+  if (!r) { el.hidden = true; return; }
+  el.hidden = false;
+  const tt = Math.max(0, r.t);
+  if (r.kind === 'street') {
+    const best = gameBest('street');
+    el.innerHTML = `<b>Downtown Sprint</b> gate ${Math.min(r.next, 16)}/16 · ${fmtTime(tt * 1000)}${best ? ` · best ${fmtTime(best)}` : ''} <button class="rhX" aria-label="Quit the race">Quit</button>`;
+  } else {
+    const p = player.position, dx = r.to.x - p.x, dz = r.to.z - p.z, dist = Math.round(Math.hypot(dx, dz));
+    // the arrow points to the drop-off, relative to where the camera looks
+    const rel = Math.atan2(dx, dz) - (cam.yaw + Math.PI);
+    const left = Math.max(0, r.limit - tt);
+    el.innerHTML = `<b>Courier Run</b> <i class="rhArrow" style="transform:rotate(${(-rel * 180 / Math.PI).toFixed(0)}deg)">↑</i> ${h(r.to.name)} · ${dist} m · <span class="${left < 10 ? 'rhLate' : ''}">${Math.ceil(left)} s left</span> <button class="rhX" aria-label="Quit the run">Quit</button>`;
+  }
+  const q = $('.rhX', el); if (q) q.onclick = () => endGame('Run cancelled.');
+}
+
+// Garage looks: paint the car and scooter, the jet's livery and its smoke trails.
+function applyEquip() {
+  const e = app.me?.user?.equip || {};
+  const look = (k) => cosmeticById(e[k]);
+  rides.paint('car', look('car')?.color || '#b3202a');
+  rides.paint('bike', look('bike')?.color || '#1877ce');
+  const jl = look('jet'), jc = jl && jl.id !== 'jet-white' ? jl.color : null;
+  if (jc !== (jetMesh.userData.livery || null)) {
+    const fresh = jc ? jetModel(jc) : jetModel();
+    jetMesh.clear(); for (const c of [...fresh.children]) jetMesh.add(c);
+    jetMesh.userData.livery = jc;
+  }
+  const tr = look('trail');
+  trails.setColors?.(tr ? tr.colors || [tr.color] : ['#ffffff']);
+}
+
+function jetCrash(pos) {
+  cfx.explode(pos.x, pos.y, pos.z, 1.2);
+  engine.fx('boom'); shake = 1.2;
+  jetMesh.visible = false; trails(false);
+  jetDown = 2.4; jet.st.warn = false;
+  if (rings.race.on) { rings.cancel(); $('#raceHud').hidden = true; }
+  toast('You crashed! Turn on Flight assist in Controls and the jet climbs over buildings for you.', 'bad', 4500);
+}
 function updateFlight(dt, mx, mz) {
   const pos = player.position;
   const manual = mx || mz || keys.has('Space') || keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyC');
@@ -491,11 +625,26 @@ function updateFlight(dt, mx, mz) {
       ? { throttle: 0, turn: -joy.x, climb: -joy.y }
       : { throttle: -mz, turn: -mx, climb: (keys.has('Space') ? 1 : 0) - (keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyC') ? 1 : 0) };
     throttle = input.throttle;
-    speedNow = jet.step(dt, pos, input, roofAt, groundY, WORLD_HALF + 74);
+    if (jetDown > 0) {
+      // after a crash: a moment of smoke, then a fresh jet over the same spot
+      jetDown -= dt; speedNow = 0;
+      if (jetDown <= 0) {
+        Object.assign(jet.st, { crashed: false, warn: false, v: 30, pitch: 0.1, roll: 0, y: Math.max(90, roofAt(pos.x, pos.z) + 45) });
+        pos.y = jet.st.y; jetMesh.visible = true; snapCamera = true;
+        toast(jet.st.assist ? 'Back in the air.' : 'Back in the air. Flight assist is off: you fly it yourself.', '', 2600);
+      }
+    } else {
+      speedNow = jet.step(dt, pos, input, roofAt, groundY, WORLD_HALF + 74);
+      if (jet.st.crashed) jetCrash(pos);
+    }
   }
+  // PULL UP: a beep and a red banner while the flight path meets a roof or the ground
+  const pull = !hold && jet.st.warn && jetDown <= 0;
+  $('#pullUp').hidden = !pull;
+  if (pull) { warnT -= dt; if (warnT <= 0) { warnT = 0.55; engine.fx('warn'); } } else warnT = 0;
   engine.update(hold ? 'walk' : 'jet', speedNow, throttle || .4);
   jetMesh.position.copy(pos); jet.pose(jetMesh);
-  trails(!hold && !reduced && !snapCamera);
+  trails(!hold && !reduced && !snapCamera && jetDown <= 0);
   player.rotation.y = jet.st.h;
   if (!hold && clock.elapsedTime - cam.lastDrag > 1.4) {
     const d = jet.st.h + Math.PI - cam.yaw;
@@ -538,24 +687,85 @@ function inputAxes() {
   return { mx: mx + joy.x, mz: mz + joy.y };
 }
 
+// ---------- Crashes, drifts and boosts ----------
+// A hit at speed throws sparks, shakes the camera, crunches and adds damage. At 100 % the car is
+// wrecked (it smokes, then you are back on the road repaired); a hard hit on the scooter throws
+// you off. Damage mends slowly while you drive carefully, and T fixes everything at once.
+function crash(impact, x, z) {
+  const t = clock.elapsedTime, m = mode(), st = rides.state;
+  if (t - lastCrash < 0.3) return;
+  lastCrash = t;
+  const k = Math.min(1, (impact - 6) / 22);
+  cfx.sparks(x, 0.9, z, Math.round(10 + k * 46), 4 + k * 9);
+  if (k > 0.35) cfx.smoke(x, 1, z, 2 + Math.round(k * 3));
+  shake = Math.max(shake, 0.12 + k * 0.7);
+  engine.fx('hit', k);
+  if (games.run) games.run.hits++;
+  st.damage = Math.min(100, st.damage + (impact - 6) * (m === 'bike' ? 4.2 : 3));
+  if (st.damage >= 100 && m === 'car') { wrecked = 3; st.v = 0; cfx.smoke(player.position.x, 1.5, player.position.z, 6, true); toast('Wrecked! The tow truck puts you back on the road in a moment. (Press T any time to reset.)', 'bad', 3500); }
+  else if (m === 'bike' && (impact > 12 || st.damage >= 100)) { fallen = 1.9; st.v = 0; toast('Ouch! You came off the scooter.', '', 2200); }
+}
+function resetRide(quiet) {
+  const st = rides.state;
+  st.damage = 0; st.nitro = 1; st.v = 0; wrecked = 0; fallen = 0; st.vh = st.h;
+  // step back from whatever you hit
+  const p = player.position, bx = p.x - Math.sin(st.h) * 3, bz = p.z - Math.cos(st.h) * 3;
+  if (!blocked(bx, bz, 1.6)) { p.x = bx; p.z = bz; }
+  player.rotation.x = 0;
+  if (!quiet) toast('Repaired and ready.', 'good', 1800);
+}
+function driveFx(dt, m, pos, st) {
+  const sin = Math.sin(st.h), cos = Math.cos(st.h);
+  // skid marks and tyre smoke from the rear wheels while you drift or lock up at speed
+  skidT -= dt;
+  const locking = (keys.has('Space') || touchBrake) && Math.abs(st.v) > 9;
+  if ((st.drifting || locking) && skidT <= 0) {
+    skidT = 0.035;
+    const wheels = m === 'car' ? [[0.86, -1.5], [-0.86, -1.5]] : [[0, -0.72]];
+    for (const [wx, wz] of wheels) cfx.skid(pos.x + cos * wx + sin * wz, pos.y, pos.z - sin * wx + cos * wz, st.h);
+    if (Math.random() < 0.35) cfx.puff(pos.x - sin * 1.6, pos.y + 0.4, pos.z - cos * 1.6, { size: 0.8, grow: 2.4, rise: 0.6, life: 1, color: 0xd6d6d6, op: 0.32 });
+  }
+  // the boost flame
+  if (st.boosting) cfx.sparks(pos.x - sin * (m === 'car' ? 2.4 : 1.1), pos.y + 0.55, pos.z - cos * (m === 'car' ? 2.4 : 1.1), 2, 5, 'blue', { x: -sin, y: 0.05, z: -cos });
+  // a damaged engine smokes; a wreck smokes black
+  smokeT -= dt;
+  if (smokeT <= 0 && (st.damage > 55 || wrecked > 0)) { smokeT = wrecked > 0 ? 0.12 : 0.4; cfx.smoke(pos.x + sin * (m === 'car' ? 1.7 : 0.5), pos.y + 1.1, pos.z + cos * (m === 'car' ? 1.7 : 0.5), 1, wrecked > 0 || st.damage > 80); }
+  if (!wrecked && !fallen && Math.abs(st.v) > 2) st.damage = Math.max(0, st.damage - dt * 0.8);
+  if (wrecked > 0) { wrecked -= dt; if (wrecked <= 0) resetRide(); }
+  if (fallen > 0) {
+    fallen -= dt;
+    // you tumble off and lie on the road for a moment, then get back on
+    player.rotation.x = -Math.min(1.35, (1.9 - fallen) * 4) * (fallen > 0.4 ? 1 : fallen / 0.4);
+    if (fallen <= 0) { player.rotation.x = 0; st.damage = Math.min(st.damage, 60); }
+  }
+}
+
 function updatePlayer(dt) {
   const { mx, mz } = inputAxes();
   const m = mode();
   if (m === 'jet') return updateFlight(dt, mx, mz);
   if (m !== 'walk') {
-    const pos = player.position;
-    const thr = Math.max(-1, Math.min(1, -mz));
-    const v = rides.drive(dt, pos, { throttle: thr, steer: Math.max(-1, Math.min(1, -mx)), brake: keys.has('Space') || touchBrake }, blocked);
+    const pos = player.position, st = rides.state;
+    const out = wrecked > 0 || fallen > 0 || (games.run && games.run.t < 0); // no control while wrecked, fallen, or on the grid
+    const thr = out ? 0 : Math.max(-1, Math.min(1, -mz));
+    const v = rides.drive(dt, pos, { throttle: thr, steer: out ? 0 : Math.max(-1, Math.min(1, -mx)), brake: out || keys.has('Space') || touchBrake,
+      boost: !out && (keys.has('ShiftLeft') || keys.has('ShiftRight') || touchBoost) }, blocked);
     engine.update(m, v, thr);
-    // nudge away from AI vehicles you run into
+    if (st.impact > 6) crash(st.impact, st.hitX, st.hitZ);
+    // AI traffic: a slow touch nudges you apart, a fast one is a crash
     for (const c of traffic.cars) {
       const dx = pos.x - c.x, dz = pos.z - c.z, d = Math.hypot(dx, dz), min = (c.len || 4) / 2 + rides.cfg(m).r * 0.8;
-      if (d < min && d > 0.01) { pos.x += (dx / d) * (min - d); pos.z += (dz / d) * (min - d); rides.state.v *= 0.5; }
+      if (d < min && d > 0.01) {
+        const hit = Math.abs(st.v);
+        pos.x += (dx / d) * (min - d); pos.z += (dz / d) * (min - d); st.v *= 0.5;
+        if (hit > 8) crash(hit, c.x + dx / 2, c.z + dz / 2);
+      }
     }
+    driveFx(dt, m, pos, st);
     pos.y += (groundY(pos.x, pos.z) - pos.y) * Math.min(1, dt * 14);
-    rides.place(m, pos.x, pos.y, pos.z, rides.state.h);
-    player.rotation.y = rides.state.h;
-    if (m === 'bike') player.rotation.z = rides.state.lean; else player.rotation.z = 0;
+    rides.place(m, pos.x, pos.y, pos.z, st.h);
+    player.rotation.y = st.h;
+    if (m === 'bike') player.rotation.z = fallen > 0 ? 0 : st.lean; else player.rotation.z = 0;
     speedNow = Math.abs(v);
     // the camera swings behind you while you drive, unless you are looking around
     if (Math.abs(v) > 1.5 && clock.elapsedTime - cam.lastDrag > 1.6) {
@@ -630,7 +840,7 @@ function updateCamera(dt) {
   const riding = mode() === 'car' || mode() === 'bike';
   const fast = riding ? Math.min(1, Math.abs(speedNow) / 30) : 0;
   camSpeed += (fast - camSpeed) * Math.min(1, dt * 2);
-  const fov = mode() === 'jet' ? 60 : 56 + camSpeed * 10;
+  const fov = mode() === 'jet' ? 60 + jet.st.burn * 8 : 56 + camSpeed * 10 + (rides.state.boosting ? 5 : 0);
   const near = mode() === 'jet' ? 3 : .24;
   if (Math.abs(camera.fov - fov) > .05 || camera.near !== near) {
     camera.fov = fov; camera.near = near; camera.updateProjectionMatrix();
@@ -661,6 +871,10 @@ function updateCamera(dt) {
   }
   camera.position.lerp(want, snapCamera || reduced || mode() === 'jet' ? 1 : 1 - Math.exp(-dt * 12));
   snapCamera = false;
+  if (shake > 0.001 && !reduced) {
+    camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake * 0.6; camera.position.z += (Math.random() - 0.5) * shake;
+    shake *= Math.exp(-dt * 5);
+  } else shake = 0;
   const lift = tilt > 0 ? Math.tan(Math.min(1.25, tilt * 1.15)) * Math.hypot(camera.position.x - t.x, camera.position.z - t.z) : 0;
   camera.lookAt(t.x, t.y + lookH + lift, t.z);
 }
@@ -767,6 +981,10 @@ function updateNearest() {
     const d = Math.hypot(stall.x - px, stall.z - pz);
     if (d < 5 && d < bd) { best = stall.pick; bd = d; }
   }
+  if (!games.run && (mode() === 'car' || mode() === 'walk')) {
+    const g = games.start, dist = Math.hypot(g.x - px, g.z - pz) - 4;
+    if (dist < 8 && dist < bd) { bd = dist; best = { type: 'game', id: 'street', label: 'Start the Downtown Sprint' }; }
+  }
   for (const [pid] of plotMarkers) {
     const p = plotById(pid); const dist = Math.min(Math.hypot(p.x - px, p.z - pz) - 8, Math.hypot(p.x - px, p.z + p.facing * (CITY.PLOT / 2) - pz));
     if (dist < 8 && dist < bd) { bd = dist; best = { type: 'plot', id: pid, label: p.tier === 'prime' ? 'View premium plot' : 'Claim this plot' }; }
@@ -789,6 +1007,7 @@ function interact(t) {
     else P.showDeals(app);
   }
   else if (t.type === 'plot') P.showPlot(app, t.id);
+  else if (t.type === 'game') app.startGame(t.id);
   else if (t.type === 'billboard') P.showBillboard(app, t.id);
   else if (t.type === 'landmark') {
     const L = LANDMARKS.find((x) => x.id === t.id);
@@ -1103,6 +1322,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyQ') cam.yaw += 0.3;
   if (e.code === 'KeyR') cam.yaw -= 0.3;
   if (e.code === 'KeyM') { if (cityMap.open) cityMap.hide(); else cityMap.show(); }
+  if (e.code === 'KeyT' && (mode() === 'car' || mode() === 'bike') && !e.repeat) resetRide();
   if (e.code === 'Slash' && e.key !== '?') { e.preventDefault(); discovery.browse(); }
   if (e.code === 'KeyV') setMode({ walk: 'bike', bike: 'car', car: 'jet', jet: 'walk' }[mode()]);
   if (e.code === 'Digit1') setMode('walk');
@@ -1194,6 +1414,15 @@ function renderDriveHud() {
     document.body.appendChild(bb);
   }
   if (bb) { bb.hidden = !(m === 'car' || m === 'bike'); if (bb.hidden) touchBrake = false; }
+  let nb = $('#boostBtn');
+  if (!nb && isTouch) {
+    nb = document.createElement('button'); nb.id = 'boostBtn'; nb.className = 'brakeBtn boostBtn'; nb.textContent = 'Boost';
+    nb.onpointerdown = (e) => { e.preventDefault(); touchBoost = true; };
+    nb.onpointerup = nb.onpointerleave = nb.onpointercancel = () => { touchBoost = false; };
+    document.body.appendChild(nb);
+  }
+  if (nb) { nb.hidden = !(m === 'car' || m === 'bike'); if (nb.hidden) touchBoost = false; }
+  $('#vstat').hidden = !(m === 'car' || m === 'bike');
   renderTour();
 }
 
@@ -1246,7 +1475,7 @@ function openService(panel) {
 }
 const nav = { directory: P.showDirectory, metro: P.showMetro, quests: P.showQuests, skyline: P.showSkyline,
   market: P.showMarket, pitch: P.showPitch, ledger: P.showLedger, deals: P.showDeals, jobs: P.showJobsBoard,
-  passport: P.showPassport, account: P.showAccount, rings: startRace, help, waitlist: (a) => P.showWaitlist(a) };
+  passport: P.showPassport, account: P.showAccount, rings: startRace, help, waitlist: (a) => P.showWaitlist(a), games: (a) => P.showGames(a), garage: (a) => P.showGarage(a) };
 $$('[data-nav]').forEach((b) => b.onclick = () => { toggleMenu(false); nav[b.dataset.nav](app); });
 $('[data-t="time"]').onclick = toggleTime;
 $('[data-t="sound"]').onclick = () => app.settings.setSound(!engine.on);
@@ -1392,10 +1621,21 @@ function frame(stamp) {
       hudTimer = 0; const k = $('#kmh'); if (k) k.textContent = Math.round(Math.abs(mode() === 'jet' ? speedNow : rides.state.v) * 3.6);
       const gr = $('#gear'); if (gr && mode() !== 'jet') gr.textContent = rides.state.v < -0.3 ? 'R' : Math.abs(rides.state.v) < 0.3 ? 'N' : 'D';
       const a = $('#alt'); if (a) a.textContent = Math.round(player.position.y);
+      if (mode() === 'car' || mode() === 'bike') {
+        const st = rides.state;
+        $('#nitroBar').style.width = Math.round((st.nitro ?? 1) * 100) + '%';
+        $('#dmgBar').style.width = Math.round(Math.min(100, st.damage || 0)) + '%';
+        $('#vstat').classList.toggle('boosting', !!st.boosting);
+        $('#driftTag').hidden = !st.drifting;
+      }
       if (rings.race.on) $('#raceHud').innerHTML = `<b>Sky Rings</b> ring ${rings.race.next}/${rings.course.length} · ${(t - rings.race.t0).toFixed(1)} s${rings.race.best ? ` · best ${(rings.race.best / 1000).toFixed(1)} s` : ''}`;
     }
     const ev = rings.update(t, player.position, mode() === 'jet' && !inOverview && !tour && !paused);
     if (ev) onRing(ev);
+    const gev = games.update(dt, player.position, t);
+    if (gev) onGame(gev);
+    if (games.run && (hudTimer === 0 || games.run.t < 0.05)) renderGameHud();
+    cfx.update(dt);
     const crate = drops.update(dt, t, mode() === 'jet' ? null : player.position, mode() === 'car' ? 4 : 2.6);
     if (crate) collectCrate(crate, t);
     visitors.update(dt, camera.position);

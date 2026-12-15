@@ -6,18 +6,22 @@ import * as THREE from 'three';
 export { jetModel } from './aircraft.js';
 import { labelTexture } from './textures.js';
 
-export const JET = { min: 12, cruise: 34, max: 86, floor: 16, ceiling: 420 };
+export const JET = { min: 12, cruise: 34, max: 86, burn: 118, floor: 16, ceiling: 420 };
 
 // Arcade flight model. input: { throttle, turn (+1 = left), climb }, topAt(x, z) -> roof height or -Infinity
 export function createJetPhysics() {
-  const st = { v: JET.cruise, h: 0, pitch: 0, roll: 0, y: 40 };
+  // assist: flight assist climbs over buildings for you (the default). Off, you fly it yourself:
+  // touch a roof or the ground and you crash (st.crashed), with a PULL UP warning first (st.warn).
+  // burn: the afterburner, lit by holding full throttle at top speed.
+  const st = { v: JET.cruise, h: 0, pitch: 0, roll: 0, y: 40, assist: true, crashed: false, warn: false, burn: 0 };
   return {
     st,
     step(dt, pos, input, topAt, groundAt, bound) {
       const { throttle = 0, turn = 0, climb = 0 } = input;
-      st.v += (throttle > 0 ? throttle * 20 : throttle * 26) * dt;
+      st.burn += ((throttle > 0 && st.v > JET.max - 3 ? 1 : 0) - st.burn) * Math.min(1, dt * (throttle > 0 ? 1.2 : 3));
+      st.v += (throttle > 0 ? throttle * (20 + st.burn * 18) : throttle * 26) * dt;
       if (!throttle) st.v += (JET.cruise - st.v) * Math.min(1, dt * 0.25);
-      st.v = Math.max(JET.min, Math.min(JET.max, st.v));
+      st.v = Math.max(JET.min, Math.min(JET.max + (JET.burn - JET.max) * st.burn, st.v));
       st.roll += (turn * 0.75 - st.roll) * Math.min(1, dt * 3);
       st.h += st.roll * 1.05 * dt * (0.65 + 0.35 * Math.min(1, st.v / 45));
       st.pitch += (climb * 0.55 - st.pitch) * Math.min(1, dt * 2.5);
@@ -28,6 +32,22 @@ export function createJetPhysics() {
       pos.x += Math.sin(st.h) * cp * st.v * dt;
       pos.z += Math.cos(st.h) * cp * st.v * dt;
       st.y += Math.sin(st.pitch) * st.v * dt;
+      if (!st.assist) {
+        // you fly it: hitting a roof, a wall or the ground is a crash
+        const ground = groundAt(pos.x, pos.z), roof = topAt(pos.x, pos.z);
+        if (st.y < ground + 1.2 || st.y < roof + 0.8) { st.crashed = true; pos.y = st.y; return st.v; }
+        // PULL UP when the next 2.5 seconds of this flight path meet a roof or the ground
+        st.warn = false;
+        const sp = Math.sin(st.pitch), step = st.v * 0.25;
+        for (let k = 1; k <= 10 && !st.warn; k++) {
+          const d = step * k, x = pos.x + Math.sin(st.h) * cp * d, z = pos.z + Math.cos(st.h) * cp * d, y = st.y + sp * d;
+          if (y < Math.max(groundAt(x, z) + 2, topAt(x, z) + 2)) st.warn = true;
+        }
+        st.y = Math.min(JET.ceiling, st.y);
+        pos.y = st.y;
+        return st.v;
+      }
+      st.warn = false;
       // Project forward and start climbing before the nose reaches a wall.
       // A hard lower bound protects the wingtips during a sudden turn.
       const floor = Math.max(groundAt(pos.x, pos.z) + JET.floor, topAt(pos.x, pos.z) + 9);

@@ -276,7 +276,7 @@ export const cosmeticById = (id) => COSMETICS.find((c) => c.id === id) || null;
 export const COURSES = {
   rings: { id: 'rings', name: 'Sky Rings', mode: 'jet', minMs: 15000, maxMs: 30 * 60000 },
   street: { id: 'street', name: 'Downtown Sprint', mode: 'car', minMs: 25000, maxMs: 15 * 60000 },
-  courier: { id: 'courier', name: 'Courier Run', mode: 'bike', minMs: 12000, maxMs: 10 * 60000, coins: 20 },
+  courier: { id: 'courier', name: 'Courier Run', mode: 'bike', minMs: 7000, maxMs: 10 * 60000, coins: 20 },
 };
 
 // Plaza landmarks. The x and z values sit inside the 2x2 plaza blocks.

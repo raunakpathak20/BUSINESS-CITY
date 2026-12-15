@@ -369,10 +369,14 @@ export function createTraffic(scene, count = 60) {
 
 // ---------- The player's own vehicles ----------
 // steerRate: how fast the wheel turns toward your input; centre: how fast it returns.
+// grip: how fast the direction of travel catches up with where the nose points (higher = more
+// planted); slide: the same while the handbrake is on, so the tail steps out and you drift.
+// boost: extra pull and top speed while the nitro lasts (Shift); it refills on its own.
 const CFG = {
-  car: { accel: 9, brake: 20, rev: 7, max: 34, steer: 0.55, wheelbase: 2.7, r: 2.0, drag: 2.2, steerRate: 3.2, centre: 5.5 },
-  bike: { accel: 8, brake: 18, rev: 3, max: 25, steer: 0.75, wheelbase: 1.3, r: 0.9, drag: 2.0, steerRate: 4.5, centre: 6.5 },
+  car: { accel: 9, brake: 20, rev: 7, max: 34, steer: 0.55, wheelbase: 2.7, r: 2.0, drag: 2.2, steerRate: 3.2, centre: 5.5, grip: 9, slide: 1.5, driftYaw: 1.75, boost: 2.1, boostMax: 1.3 },
+  bike: { accel: 8, brake: 18, rev: 3, max: 25, steer: 0.75, wheelbase: 1.3, r: 0.9, drag: 2.0, steerRate: 4.5, centre: 6.5, grip: 11, slide: 2.6, driftYaw: 1.45, boost: 1.8, boostMax: 1.25 },
 };
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // Separate wheels for the player's car, so they turn with the steering and spin with the speed.
 function addLiveWheels(vehicle, scooter = false) {
@@ -401,25 +405,44 @@ function addLiveWheels(vehicle, scooter = false) {
     vehicle.userData.len*1.46).rotateX(-Math.PI/2), contactMap());
   shadow.position.y=.054; vehicle.add(shadow);
 }
+function playerModel(kind, color) {
+  const type = kind === 'car' ? 'suv' : 'scooter';
+  const m = vehicleModel(type, color, true); // its wheels are added live below
+  fitLights(m, type); addLiveWheels(m, kind === 'bike');
+  m.rotation.order = 'YXZ';
+  m.userData.paint = color;
+  return m;
+}
 export function createPlayerVehicles(scene, colors = {}) {
-  const car = vehicleModel('suv', colors.car || '#b3202a', true); // its wheels are added live below
-  const bike = vehicleModel('scooter', colors.bike || '#1877ce', true);
+  const car = playerModel('car', colors.car || '#b3202a');
+  const bike = playerModel('bike', colors.bike || '#1877ce');
   car.visible = bike.visible = false; scene.add(car, bike);
-  fitLights(car, 'suv'); fitLights(bike, 'scooter');
-  addLiveWheels(car); addLiveWheels(bike, true);
-  car.rotation.order = 'YXZ'; bike.rotation.order = 'YXZ';
   // headlight beams for the player's car at night
   const spot = new THREE.SpotLight(0xfff1d0, 0, 70, 0.5, 0.6, 1.2);
   spot.position.set(0, 1, 2.2); car.add(spot); car.add(spot.target); spot.target.position.set(0, 0, 18);
-  const state = { mode: 'walk', v: 0, h: 0, lean: 0, steer: 0, pitch: 0, roll: 0, spin: 0, assist: true, parked: { car: null, bike: null } };
+  const state = { mode: 'walk', v: 0, h: 0, vh: 0, slip: 0, lean: 0, steer: 0, pitch: 0, roll: 0, spin: 0, assist: true, parked: { car: null, bike: null },
+    nitro: 1, boosting: false, drifting: false, drift: 0, damage: 0, impact: 0, hitX: 0, hitZ: 0 };
   const meshes = { car, bike };
   return {
     state, meshes, spot,
     cfg: (m) => CFG[m],
+    // a new paint job (garage cosmetics): rebuild the body in place, keeping the same object
+    paint(kind, color) {
+      const old = meshes[kind];
+      if (!old || !color || old.userData.paint === color) return;
+      const fresh = playerModel(kind, color);
+      const keep = old.userData.parcel;
+      old.clear();
+      for (const c of [...fresh.children]) old.add(c);
+      old.userData = fresh.userData;
+      if (keep) { old.add(keep); old.userData.parcel = keep; }
+      if (kind === 'car') { old.add(spot); old.add(spot.target); }
+    },
     // physics step. input: {throttle, steer, brake}. blocked(x, z, r) -> bool
     drive(dt, pos, input, blocked) {
       const C = CFG[state.mode]; if (!C) return 0;
       const { throttle, brake } = input;
+      state.impact = 0;
       // The wheel turns toward your input and returns to centre on its own, so a tap of A or D
       // makes a smooth lane change instead of a jerk.
       const want = Math.max(-1, Math.min(1, input.steer));
@@ -427,33 +450,52 @@ export function createPlayerVehicles(scene, colors = {}) {
       const steer = state.steer;
       let v = state.v;
       const v0 = v;
-      if (throttle > 0) v += (v < -0.5 ? C.brake : C.accel * (1 - Math.max(0, v) / C.max)) * throttle * dt;
+      // nitro: Shift while accelerating forwards
+      state.boosting = !!input.boost && throttle > 0 && v > -0.5 && state.nitro > 0.02;
+      if (state.boosting) state.nitro = Math.max(0, state.nitro - dt * 0.3);
+      else state.nitro = Math.min(1, state.nitro + dt * (Math.abs(v) < 1 ? 0.2 : 0.08));
+      const max = C.max * (state.boosting ? C.boostMax : 1), accel = C.accel * (state.boosting ? C.boost : 1);
+      // the handbrake (Space): at speed with the wheel turned it kicks the tail out; otherwise it stops you
+      const hand = !!brake, sliding = hand && Math.abs(v) > 7 && Math.abs(want) > 0.2;
+      if (throttle > 0) v += (v < -0.5 ? C.brake : accel * (1 - Math.max(0, v) / max)) * throttle * dt;
       else if (throttle < 0) v += (v > 0.5 ? -C.brake : -C.rev * (1 - Math.max(0, -v) / C.max)) * -throttle * dt;
       else v -= Math.sign(v) * Math.min(Math.abs(v), (C.drag + 0.004 * v * v) * dt);
-      if (brake) v -= Math.sign(v) * Math.min(Math.abs(v), C.brake * 1.3 * dt);
-      v = Math.max(-C.max * 0.35, Math.min(C.max, v));
+      if (v > max) v += (max - v) * Math.min(1, dt * 1.5); // easing off after the boost
+      if (hand) v -= Math.sign(v) * Math.min(Math.abs(v), (sliding ? 4.5 : C.brake * 1.3) * dt);
+      v = Math.max(-C.max * 0.35, Math.min(C.max * C.boostMax, v));
       const steerAngle = steer * C.steer / (1 + Math.abs(v) / 22);
-      const yawRate = (v / C.wheelbase) * Math.tan(steerAngle);
+      const yawRate = (v / C.wheelbase) * Math.tan(steerAngle) * (sliding ? C.driftYaw : 1);
       state.h += yawRate * dt;
+      // where the car is actually going lags behind where its nose points: a little in a fast
+      // corner, a lot with the handbrake on (a drift). Reversing always follows the nose.
+      if (v < 0.5) state.vh = state.h;
+      else state.vh += wrap(state.h - state.vh) * Math.min(1, dt * (sliding ? C.slide : C.grip * (1 - Math.min(0.5, Math.abs(v) / 90))));
+      state.slip = wrap(state.h - state.vh);
+      if (Math.abs(state.slip) > 1.2) state.vh = state.h - Math.sign(state.slip) * 1.2; // never fully sideways
+      state.drifting = Math.abs(state.slip) > 0.2 && Math.abs(v) > 8;
+      if (state.drifting) { state.drift += dt; v -= Math.sign(v) * Math.abs(Math.sin(state.slip)) * 3 * dt; } else state.drift = 0;
       // Street assist: the city is a grid, so when you are not steering and are nearly lined up
       // with a street, the car straightens itself out along it.
-      if (state.assist && Math.abs(want) < 0.05 && Math.abs(v) > 3) {
+      if (state.assist && Math.abs(want) < 0.05 && Math.abs(v) > 3 && !hand) {
         const q = Math.round(state.h / (Math.PI / 2)) * (Math.PI / 2);
         const d = q - state.h;
         if (Math.abs(d) < 0.2) state.h += d * Math.min(1, dt * 1.8);
       }
-      const fx = Math.sin(state.h), fz = Math.cos(state.h);
+      const fx = Math.sin(state.vh), fz = Math.cos(state.vh);
       const nx = pos.x + fx * v * dt, nz = pos.z + fz * v * dt;
+      // Hitting something: the speed lost into the wall is the impact (main.js turns it into
+      // sparks, a shake, a sound and damage). Scraping along a wall costs a little.
+      const hit = (lost) => { if (lost > state.impact) { state.impact = lost; state.hitX = pos.x + fx * C.r * Math.sign(v || 1); state.hitZ = pos.z + fz * C.r * Math.sign(v || 1); } };
       if (!blocked(nx, nz, C.r)) { pos.x = nx; pos.z = nz; }
-      else if (!blocked(nx, pos.z, C.r)) { pos.x = nx; v *= 0.85; }
-      else if (!blocked(pos.x, nz, C.r)) { pos.z = nz; v *= 0.85; }
-      else v = -v * 0.25; // bump
+      else if (!blocked(nx, pos.z, C.r)) { pos.x = nx; hit(Math.abs(fz * v)); v *= Math.max(0.35, 1 - Math.abs(fz) * 0.6); state.vh = state.h; }
+      else if (!blocked(pos.x, nz, C.r)) { pos.z = nz; hit(Math.abs(fx * v)); v *= Math.max(0.35, 1 - Math.abs(fx) * 0.6); state.vh = state.h; }
+      else { hit(Math.abs(v)); v = -v * 0.25; state.vh = state.h; } // bump
       state.braking = !!brake || (throttle < 0 && v > 0.3) || (throttle > 0 && v < -0.3) || v < -0.1;
       state.v = v;
       // body pitch under acceleration and braking, and roll in corners (the car only)
       const acc = (v - v0) / Math.max(dt, 1e-3);
       const wantPitch = state.mode === 'car' ? Math.max(-0.05, Math.min(0.05, -acc * 0.0035)) : 0;
-      const wantRoll = state.mode === 'car' ? Math.max(-0.06, Math.min(0.06, v * yawRate * 0.0035)) : 0;
+      const wantRoll = state.mode === 'car' ? Math.max(-0.08, Math.min(0.08, v * yawRate * 0.0035 + state.slip * 0.05)) : 0;
       state.pitch += (wantPitch - state.pitch) * Math.min(1, dt * 5);
       state.roll += (wantRoll - state.roll) * Math.min(1, dt * 5);
       state.spin += v / (state.mode === 'bike' ? .27 : .403) * dt;

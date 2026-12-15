@@ -132,7 +132,17 @@ export function createVortices(scene, jet) {
     return { line, points, wing: new THREE.Vector3(10.4 * s,.58,-4.47) };
   });
   const p = new THREE.Vector3(), prev = new THREE.Vector3();
-  return function update(active) {
+  const tint = new THREE.Color();
+  // trail colours (garage cosmetic): one colour for both, or [left, ..., right]
+  const setColors = (list) => trails.forEach(({ line }, i) => {
+    tint.set(list[i === 0 ? 0 : list.length - 1] || '#ffffff');
+    const c = line.geometry.attributes.color;
+    for (let k = 0; k < size; k++) { c.array[k * 4] = tint.r; c.array[k * 4 + 1] = tint.g; c.array[k * 4 + 2] = tint.b; }
+    c.needsUpdate = true;
+  });
+  update.setColors = setColors;
+  return update;
+  function update(active) {
     for (const { line, points, wing } of trails) {
       if (active) {
         p.copy(wing).applyQuaternion(jet.quaternion).add(jet.position);
@@ -146,5 +156,5 @@ export function createVortices(scene, jet) {
       }
       line.visible = active;
     }
-  };
+  }
 }
